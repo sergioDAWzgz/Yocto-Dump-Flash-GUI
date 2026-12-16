@@ -24,6 +24,15 @@ It supports four connection transports:
 All downloads go through the Windows built-in `curl.exe` and are rejected if the
 SHA-256 does not match. The app never downloads or installs drivers silently.
 
+## Interface language
+
+The UI selects its language automatically from the Windows display locale
+(`GetUserDefaultLocaleName`, exposed to the frontend by the `get_system_locale`
+command): Spanish (`es-*`) shows the bundled Spanish catalog, every other locale
+falls back to English. All translations are offline in `ui/i18n.js` (no network
+translation); adding another language is just adding a dictionary there. For
+testing or preview, `?lang=es` / `?lang=en` overrides the detected language.
+
 ## Features
 
 - **Raw disk transport** (UMS / SD reader):
@@ -167,8 +176,11 @@ $env:YOCTO_TEST_FAKE_SSH = 'C:\path\to\fake_ssh.exe'
 
 ```
 ui/                         Static frontend (HTML/CSS/JS, no bundler)
+  i18n.js                   Offline localization (English + Spanish catalogs,
+                            OS locale detection, backend message patterns)
 src-tauri/
   src/lib.rs                Tauri commands + operation state/events
+  src/locale.rs             Windows OS locale detection (GetUserDefaultLocaleName)
   src/winio.rs              Win32 raw disk I/O (CreateFileW/DeviceIoControl,
                             FILE_FLAG_NO_BUFFERING, volume lock/dismount),
                             disk enumeration, storage descriptors

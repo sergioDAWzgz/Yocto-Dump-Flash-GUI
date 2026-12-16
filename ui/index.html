@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="i18n-loading">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Raw disk image utility for Yocto boards: flash .wic and .img images, or dump a physical disk to a flashable image.">
+  <meta name="description" content="Raw disk image utility for Yocto boards: flash .wic and .img images, or dump a physical disk to a flashable image." data-i18n-content="Raw disk image utility for Yocto boards: flash .wic and .img images, or dump a physical disk to a flashable image.">
   <title>Yocto Dump &amp; Flash</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f5a524'/%3E%3Cpath d='M17.5 5.5 8.8 18.2h6.1l-1 8.3 9.3-13.2h-6.5l.8-7.8Z' fill='%231c1303'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -15,7 +15,7 @@
       <svg class="icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 8.5v5"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.6 17.1A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
       </svg>
-      <span><strong>Preview mode</strong> — the desktop runtime was not detected. Sample devices are shown and operations are simulated.</span>
+      <span data-i18n-html="&lt;strong&gt;Preview mode&lt;/strong&gt; — the desktop runtime was not detected. Sample devices are shown and operations are simulated."><strong>Preview mode</strong> — the desktop runtime was not detected. Sample devices are shown and operations are simulated.</span>
     </div>
 
     <header class="app-header">
@@ -28,31 +28,31 @@
         </div>
         <div class="brand-text">
           <h1 class="brand-title">Yocto Dump &amp; Flash</h1>
-          <p class="brand-subtitle">Raw disk image utility for Yocto boards</p>
+          <p class="brand-subtitle" data-i18n>Raw disk image utility for Yocto boards</p>
         </div>
       </div>
 
-      <nav class="mode-switch" role="tablist" aria-label="Workspace mode">
+      <nav class="mode-switch" role="tablist" aria-label="Workspace mode" data-i18n-aria-label="Workspace mode">
         <button type="button" class="mode-tab" id="tab-flash" role="tab" aria-controls="view-flash" aria-selected="true" tabindex="0" data-action="set-view" data-view="flash">
           <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M13 2.5 4.8 13.4h5.9L9.8 21.5l8.4-11.1h-6L13 2.5Z"/>
           </svg>
-          <span>Flash image</span>
+          <span data-i18n>Flash image</span>
         </button>
         <button type="button" class="mode-tab" id="tab-dump" role="tab" aria-controls="view-dump" aria-selected="false" tabindex="-1" data-action="set-view" data-view="dump">
           <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="M3 15h18"/><path d="M7.3 11.7h.01"/><path d="M11 11.7h.01"/>
           </svg>
-          <span>Dump disk</span>
+          <span data-i18n>Dump disk</span>
         </button>
       </nav>
 
       <div class="header-actions">
-        <button type="button" class="btn btn-ghost" id="refreshDisksBtn" data-action="refresh-disks" title="Rescan physical disks">
+        <button type="button" class="btn btn-ghost" id="refreshDisksBtn" data-action="refresh-disks" title="Rescan physical disks" data-i18n-title="Rescan physical disks">
           <svg class="icon spin-when-loading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 11a8 8 0 0 0-14.6-4.2L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>
           </svg>
-          <span>Refresh disks</span>
+          <span data-i18n>Refresh disks</span>
         </button>
       </div>
     </header>
@@ -61,7 +61,7 @@
       <!-- ============================== FLASH IMAGE ============================== -->
       <section class="view" id="view-flash" role="tabpanel" aria-labelledby="tab-flash">
         <section class="transport-bar" aria-labelledby="flashTransportLabel">
-          <span class="transport-eyebrow" id="flashTransportLabel">Connection</span>
+          <span class="transport-eyebrow" id="flashTransportLabel" data-i18n>Connection</span>
           <div class="transport-options" id="flashTransportOptions" role="radiogroup" aria-labelledby="flashTransportLabel"></div>
         </section>
 
@@ -70,11 +70,11 @@
             <div class="card-title-group">
               <span class="step-badge" aria-hidden="true">1</span>
               <div>
-                <h2 class="card-title" id="flashSourceTitle">Source image</h2>
-                <p class="card-sub">Choose the Yocto image you want to write to the disk.</p>
+                <h2 class="card-title" id="flashSourceTitle" data-i18n>Source image</h2>
+                <p class="card-sub" data-i18n>Choose the Yocto image you want to write to the disk.</p>
               </div>
             </div>
-            <div class="format-legend" aria-label="Accepted formats">
+            <div class="format-legend" aria-label="Accepted formats" data-i18n-aria-label="Accepted formats">
               <span>WIC</span><span>IMG</span><span>GZ</span><span>BMAP</span>
             </div>
           </div>
@@ -87,8 +87,8 @@
               <div class="card-title-group">
                 <span class="step-badge" aria-hidden="true">2</span>
                 <div>
-                  <h2 class="card-title" id="flashTargetTitle">Target disk</h2>
-                  <p class="card-sub" id="flashTargetSub">Only removable and external disks are selectable.</p>
+                  <h2 class="card-title" id="flashTargetTitle" data-i18n>Target disk</h2>
+                  <p class="card-sub" id="flashTargetSub" data-i18n>Only removable and external disks are selectable.</p>
                 </div>
               </div>
               <span class="count-pill" id="flashDiskCount"></span>
@@ -98,12 +98,12 @@
             <div class="target-alt" id="flashTargetAlt" hidden></div>
           </section>
 
-          <aside class="side-stack" aria-label="Flash options and actions">
+          <aside class="side-stack" aria-label="Flash options and actions" data-i18n-aria-label="Flash options and actions">
             <section class="card options-card" aria-labelledby="flashOptionsTitle">
               <div class="card-head">
                 <div class="card-title-group">
                   <span class="step-badge" aria-hidden="true">3</span>
-                  <h2 class="card-title" id="flashOptionsTitle">Options</h2>
+                  <h2 class="card-title" id="flashOptionsTitle" data-i18n>Options</h2>
                 </div>
               </div>
               <div class="options-body" id="flashOptionsBody"></div>
@@ -113,7 +113,7 @@
               <svg class="icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3 5 6v5.2c0 4.4 2.9 7.9 7 9.8 4.1-1.9 7-5.4 7-9.8V6l-7-3Z"/><path d="m9.2 12.1 2 2 3.6-4"/>
               </svg>
-              <p><strong>Safe targets only.</strong> System and fixed disks are locked out. Only USB, SD, and MMC devices can be selected.</p>
+              <p data-i18n-html="&lt;strong&gt;Safe targets only.&lt;/strong&gt; System and fixed disks are locked out. Only USB, SD, and MMC devices can be selected."><strong>Safe targets only.</strong> System and fixed disks are locked out. Only USB, SD, and MMC devices can be selected.</p>
             </div>
 
             <div class="action-zone" id="flashActionZone"></div>
@@ -124,7 +124,7 @@
       <!-- ============================== DUMP DISK ============================== -->
       <section class="view" id="view-dump" role="tabpanel" aria-labelledby="tab-dump" hidden>
         <section class="transport-bar" aria-labelledby="dumpTransportLabel">
-          <span class="transport-eyebrow" id="dumpTransportLabel">Connection</span>
+          <span class="transport-eyebrow" id="dumpTransportLabel" data-i18n>Connection</span>
           <div class="transport-options" id="dumpTransportOptions" role="radiogroup" aria-labelledby="dumpTransportLabel"></div>
         </section>
 
@@ -133,30 +133,30 @@
             <div class="card-title-group">
               <span class="step-badge" aria-hidden="true">1</span>
               <div>
-                <h2 class="card-title" id="dumpOutputTitle">Output image</h2>
-                <p class="card-sub">Name the image file that will be created from the disk.</p>
+                <h2 class="card-title" id="dumpOutputTitle" data-i18n>Output image</h2>
+                <p class="card-sub" data-i18n>Name the image file that will be created from the disk.</p>
               </div>
             </div>
-            <div class="format-legend" aria-label="Output formats">
+            <div class="format-legend" aria-label="Output formats" data-i18n-aria-label="Output formats">
               <span>WIC</span><span>IMG</span><span>GZ</span>
             </div>
           </div>
           <div class="source-body">
             <div class="output-row">
               <div class="path-field">
-                <label class="field-label" for="dumpOutputPath">Output file</label>
+                <label class="field-label" for="dumpOutputPath" data-i18n>Output file</label>
                 <div class="path-input-wrap">
                   <svg class="path-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/>
                   </svg>
-                  <input class="path-input" id="dumpOutputPath" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Output file path" placeholder="Choose an output file…">
+                  <input class="path-input" id="dumpOutputPath" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Output file path" data-i18n-aria-label="Output file path" placeholder="Choose an output file…" data-i18n-placeholder="Choose an output file…">
                 </div>
               </div>
               <button type="button" class="btn btn-secondary btn-browse" id="browseOutputBtn" data-action="browse-output">
                 <svg class="icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/>
                 </svg>
-                <span>Browse…</span>
+                <span data-i18n>Browse…</span>
               </button>
             </div>
             <p class="field-hint" id="dumpOutputHint"></p>
@@ -169,8 +169,8 @@
               <div class="card-title-group">
                 <span class="step-badge" aria-hidden="true">2</span>
                 <div>
-                  <h2 class="card-title" id="dumpTargetTitle">Source disk</h2>
-                  <p class="card-sub" id="dumpTargetSub">The disk is opened read-only. Nothing is written to it.</p>
+                  <h2 class="card-title" id="dumpTargetTitle" data-i18n>Source disk</h2>
+                  <p class="card-sub" id="dumpTargetSub" data-i18n>The disk is opened read-only. Nothing is written to it.</p>
                 </div>
               </div>
               <span class="count-pill" id="dumpDiskCount"></span>
@@ -180,12 +180,12 @@
             <div class="target-alt" id="dumpTargetAlt" hidden></div>
           </section>
 
-          <aside class="side-stack" aria-label="Dump options and actions">
+          <aside class="side-stack" aria-label="Dump options and actions" data-i18n-aria-label="Dump options and actions">
             <section class="card options-card" aria-labelledby="dumpOptionsTitle">
               <div class="card-head">
                 <div class="card-title-group">
                   <span class="step-badge" aria-hidden="true">3</span>
-                  <h2 class="card-title" id="dumpOptionsTitle">Options</h2>
+                  <h2 class="card-title" id="dumpOptionsTitle" data-i18n>Options</h2>
                 </div>
               </div>
               <div class="options-body" id="dumpOptionsBody"></div>
@@ -195,7 +195,7 @@
               <svg class="icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3 5 6v5.2c0 4.4 2.9 7.9 7 9.8 4.1-1.9 7-5.4 7-9.8V6l-7-3Z"/><path d="m9.2 12.1 2 2 3.6-4"/>
               </svg>
-              <p><strong>Read-only.</strong> Windows may briefly lock or dismount volumes on the selected disk while it is being read.</p>
+              <p data-i18n-html="&lt;strong&gt;Read-only.&lt;/strong&gt; Windows may briefly lock or dismount volumes on the selected disk while it is being read."><strong>Read-only.</strong> Windows may briefly lock or dismount volumes on the selected disk while it is being read.</p>
             </div>
 
             <div class="action-zone" id="dumpActionZone"></div>
@@ -207,7 +207,7 @@
     <footer class="status-bar">
       <div class="status-left">
         <span class="status-dot" id="statusIndicator" aria-hidden="true"></span>
-        <span id="statusText" role="status" aria-live="polite">Ready</span>
+        <span id="statusText" role="status" aria-live="polite" data-i18n>Ready</span>
       </div>
       <div class="status-right">Raw disk <span class="status-sep" aria-hidden="true">·</span> UUU <span class="status-sep" aria-hidden="true">·</span> Fastboot <span class="status-sep" aria-hidden="true">·</span> SSH</div>
     </footer>
@@ -217,6 +217,7 @@
   <div id="modalRoot" class="modal-layer" hidden></div>
   <div id="operationLayer" class="operation-layer" hidden></div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

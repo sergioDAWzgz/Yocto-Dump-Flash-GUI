@@ -3,6 +3,7 @@ mod deps;
 mod disks;
 mod fastboot;
 mod image;
+mod locale;
 mod ops;
 mod ssh;
 mod uuu;
@@ -46,6 +47,11 @@ fn resolve_output_path(app: &AppHandle, output_path: &str) -> Result<String, Str
     } else {
         Ok(output.to_string_lossy().into_owned())
     }
+}
+
+#[tauri::command]
+fn get_system_locale() -> String {
+    locale::system_locale()
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +327,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_system_locale,
             list_disks,
             inspect_disk,
             probe_image,

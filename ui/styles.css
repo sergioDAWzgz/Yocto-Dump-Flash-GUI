@@ -4317,3 +4317,15 @@ button.part-chip.is-picked .part-name {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ==========================================================================
+   Localization boot
+   The markup ships in English; i18n.js resolves the OS/browser language
+   before the first render and removes this class once static text is
+   translated, so the default-language markup is never shown in the wrong
+   language.
+   ========================================================================== */
+
+html.i18n-loading #app {
+  visibility: hidden;
+}
