@@ -24,6 +24,27 @@ It supports four connection transports:
 All downloads go through the Windows built-in `curl.exe` and are rejected if the
 SHA-256 does not match. The app never downloads or installs drivers silently.
 
+## Auto-updater
+
+The app checks the latest GitHub release of this repository on startup
+(silently ignoring network errors) and via the **Check for updates** button in
+the header. When a newer version exists it shows an update prompt with release
+notes and offers **Download & install**: the installer asset and
+`SHA256SUMS.txt` are fetched from the release, the SHA-256 is verified, and the
+NSIS installer is launched in silent update mode (`/S /UPDATE /R`), which
+closes and restarts the app automatically. Downloads use `curl.exe` and report
+progress through the `update-progress` event.
+
+## SSH network scan
+
+In both SSH panels, **Scan network** probes the local IPv4 subnet(s) for TCP
+port 22 and resolves the MAC address of every responder via ARP (`SendARP`).
+The UI filters results by manufacturer MAC prefix (default `70:F1:76`,
+Data Modul AG, the eDM-SBC-iMX8Mm board maker; editable, comma-separated,
+partial prefixes allowed) so unrelated SSH devices on the LAN are hidden by
+default. Picking a result fills the Host field; the SSH probe/Test connection
+flow is unchanged. Subnets larger than `/23` are limited to the local `/24`.
+
 ## Interface language
 
 The UI selects its language automatically from the Windows display locale
@@ -197,6 +218,9 @@ src-tauri/
                             detection/installation
   src/deps.rs               Dependency management: bundled resource lookup,
                             SHA-256-verified downloads via curl.exe, Zadig helper
+  src/update.rs             GitHub Releases update check + verified installer
+                            download/launch (/S /UPDATE /R)
+  src/network.rs            Local IPv4/SSH port 22 scan + ARP MAC resolution
   resources/uuu/            Bundled uuu.exe (uuu_1.5.243) + NXP license
   tests/fixtures/           Real `.wic.bmap` used by unit tests
   build.rs                  Tauri build + requireAdministrator manifest (release)
@@ -224,4 +248,9 @@ src-tauri/
   read from the gzip trailer wraps modulo 2^32, so the progress total may be
   wrong (the data written is still correct; SSH/Fastboot also report an error
   for a zero wrapped size).
+- Auto-update expects releases with a `*-setup.exe` asset and a `SHA256SUMS.txt`
+  asset; it verifies the checksum over HTTPS but does not use code signing.
+- The network scan only sees the local L2 subnet(s); MAC addresses cannot be
+  resolved for hosts reached through a router. SendARP behavior depends on
+  Windows ARP; discovered results are filtered client-side by MAC prefix.
 - Windows only.

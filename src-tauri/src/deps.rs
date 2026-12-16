@@ -36,6 +36,12 @@ pub fn resource_dir() -> Option<&'static Path> {
 }
 
 pub fn app_data_dir_or_default() -> Result<PathBuf, String> {
+    if let Ok(dir) = std::env::var("YDF_APP_DATA_DIR") {
+        let dir = dir.trim();
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
     if let Some(dir) = APP_DATA_DIR.get() {
         return Ok(dir.clone());
     }
@@ -103,7 +109,7 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-fn hide_console(cmd: &mut Command) {
+pub(crate) fn hide_console(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -116,7 +122,7 @@ fn hide_console(cmd: &mut Command) {
     }
 }
 
-fn curl_program() -> Result<PathBuf, String> {
+pub(crate) fn curl_program() -> Result<PathBuf, String> {
     if cfg!(windows) {
         if let Ok(root) = std::env::var("SystemRoot") {
             let builtin = PathBuf::from(&root)
@@ -143,6 +149,18 @@ fn curl_program() -> Result<PathBuf, String> {
 /// Download `url` with the Windows built-in `curl.exe`, verify its SHA-256 and
 /// atomically move it into `dest`.
 pub fn download_verified(url: &str, dest: &Path, expected_sha256: &str) -> Result<(), String> {
+    download_verified_progress(url, dest, expected_sha256, None, |_, _| {})
+}
+
+/// Same as [`download_verified`], reporting download progress (`done`, `total`)
+/// roughly every 100 ms while curl writes to the temporary `.part` file.
+pub fn download_verified_progress<F: FnMut(u64, u64)>(
+    url: &str,
+    dest: &Path,
+    expected_sha256: &str,
+    expected_total: Option<u64>,
+    mut on_progress: F,
+) -> Result<(), String> {
     let parent = dest
         .parent()
         .ok_or_else(|| "Invalid download destination path".to_string())?;
@@ -174,16 +192,52 @@ pub fn download_verified(url: &str, dest: &Path, expected_sha256: &str) -> Resul
         .stderr(Stdio::piped());
     hide_console(&mut cmd);
 
-    let out = cmd.output().map_err(|e| {
+    let mut child = cmd.spawn().map_err(|e| {
         format!("Failed to run curl to download {url}: {e}. You can download the file manually from that URL.")
     })?;
-    if !out.status.success() {
+    let stderr_handle = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stderr.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let total = expected_total.unwrap_or(0);
+    let mut last_reported: Option<u64> = None;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {
+                let size = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+                if last_reported != Some(size) {
+                    last_reported = Some(size);
+                    on_progress(size, total);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&tmp_path);
+                break Err(format!("Failed while waiting for curl: {e}"));
+            }
+        }
+    };
+    let stderr = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let status = match status {
+        Ok(s) => s,
+        Err(e) => return Err(e),
+    };
+    if !status.success() {
         let _ = std::fs::remove_file(&tmp_path);
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let err = String::from_utf8_lossy(&stderr).trim().to_string();
         return Err(format!(
             "Download failed for {url}: {}",
             if err.is_empty() {
-                format!("curl exit code {:?}", out.status.code())
+                format!("curl exit code {:?}", status.code())
             } else {
                 err
             }
@@ -210,6 +264,8 @@ pub fn download_verified(url: &str, dest: &Path, expected_sha256: &str) -> Resul
     }
     std::fs::rename(&tmp_path, dest)
         .map_err(|e| format!("Cannot move downloaded file into '{}': {e}", dest.display()))?;
+    let final_size = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+    on_progress(final_size, if total > 0 { total } else { final_size });
     Ok(())
 }
 

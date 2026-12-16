@@ -3679,6 +3679,519 @@ button.part-chip.is-picked .part-name {
 }
 
 /* ==========================================================================
+   Auto-updater dialog
+   ========================================================================== */
+
+.update-layer {
+  z-index: 80;
+}
+
+.modal-card.update-card {
+  width: min(540px, 100%);
+}
+
+.modal-card.is-update .modal-accent {
+  background: linear-gradient(90deg, #ffc35e 0%, #f2a01b 45%, rgba(245, 165, 36, 0.08) 100%);
+}
+
+.modal-card.is-update .modal-icon {
+  border-color: rgba(245, 165, 36, 0.3);
+  background: rgba(245, 165, 36, 0.1);
+  color: var(--accent-bright);
+}
+
+.modal-card.is-update.is-success .modal-accent {
+  background: linear-gradient(90deg, #5fe7af 0%, #2fbf82 45%, rgba(61, 220, 151, 0.08) 100%);
+}
+
+.modal-card.is-update.is-success .modal-icon {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.modal-card.is-update.is-warn .modal-accent {
+  background: linear-gradient(90deg, #ffd473 0%, #e7a92f 45%, rgba(245, 196, 81, 0.08) 100%);
+}
+
+.modal-card.is-update.is-warn .modal-icon {
+  border-color: var(--yellow-line);
+  background: var(--yellow-soft);
+  color: var(--yellow);
+}
+
+.modal-card.is-update.is-error .modal-accent {
+  background: linear-gradient(90deg, #ff8b84 0%, #e5484d 45%, rgba(229, 72, 77, 0.08) 100%);
+}
+
+.modal-card.is-update.is-error .modal-icon {
+  border-color: rgba(255, 107, 107, 0.3);
+  background: rgba(229, 72, 77, 0.12);
+  color: #ff8f88;
+}
+
+.update-versions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #222c3b;
+  border-radius: 12px;
+  background: var(--surface-inset);
+}
+
+.update-ver {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.update-ver-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.update-ver-num {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.update-ver.is-latest .update-ver-num {
+  color: var(--accent-bright);
+}
+
+.update-ver-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+}
+
+.update-release-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 11px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.update-release-name {
+  color: var(--text);
+  font-weight: 620;
+}
+
+.update-release-date {
+  color: var(--text-muted);
+}
+
+.update-meta-dot {
+  color: var(--text-faint);
+}
+
+.update-notes-label {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.update-notes {
+  max-height: 180px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid #222c3b;
+  border-radius: 11px;
+  background: var(--surface-inset);
+}
+
+.update-notes:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.update-notes-text {
+  margin: 0;
+  color: #c3cddb;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-notes-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.update-asset {
+  margin-bottom: 2px;
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.update-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.update-phase {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.update-percent {
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress .progress-track {
+  height: 10px;
+}
+
+.update-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.update-progress-msg {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.update-progress-bytes {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-restart-note {
+  margin-bottom: 0;
+}
+
+.update-result-msg {
+  margin: 0 0 11px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.update-path {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 2px;
+  padding: 10px 12px;
+  border: 1px solid #222c3b;
+  border-radius: 11px;
+  background: var(--surface-inset);
+}
+
+.update-path code {
+  color: #b7c4d6;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.update-error {
+  margin-top: 0;
+  margin-bottom: 2px;
+}
+
+/* ==========================================================================
+   SSH network scan
+   ========================================================================== */
+
+.ssh-scan-slot {
+  min-width: 0;
+}
+
+.ssh-scan-slot:empty {
+  display: none;
+}
+
+.ssh-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ssh-scan-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.ssh-scan-filter {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ssh-scan-filter .field-label {
+  margin-bottom: 0;
+}
+
+.ssh-scan-check {
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.ssh-scan-check .checkbox-ui {
+  margin-top: 0;
+}
+
+.ssh-scan-check input[type="checkbox"] {
+  top: 5px;
+  left: 2px;
+}
+
+.ssh-scan-hint {
+  margin-top: 0;
+}
+
+.ssh-scan-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ssh-scan-summary {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ssh-scan-notice {
+  margin: 0;
+  padding: 7px 9px;
+  font-size: 11.5px;
+}
+
+.ssh-scan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  margin: 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.ssh-scan-device {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid #1f2836;
+  border-radius: 10px;
+  background: var(--surface-inset);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ssh-scan-device.is-selected {
+  border-color: var(--accent-line);
+  background: linear-gradient(90deg, rgba(245, 165, 36, 0.09), rgba(245, 165, 36, 0.02));
+}
+
+.ssh-scan-device.is-not-matched {
+  opacity: 0.78;
+}
+
+.ssh-scan-device-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ssh-scan-device-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  min-width: 0;
+}
+
+.ssh-scan-ip {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ssh-scan-ms {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.scan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid #2a3648;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.scan-badge.is-match {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+  color: #8ee9c1;
+}
+
+.scan-badge.is-selected {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.ssh-scan-device-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  min-width: 0;
+}
+
+.ssh-scan-mac {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.ssh-scan-mac.is-missing {
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.ssh-scan-banner {
+  flex: 1 1 110px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-scan-use {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.ssh-scan-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #222c3b;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.ssh-scan-hidden span {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.ssh-scan-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px dashed #283446;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.ssh-scan-empty-title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ssh-scan-empty-sub {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* ==========================================================================
    Responsive tweaks
    ========================================================================== */
 
@@ -3691,6 +4204,14 @@ button.part-chip.is-picked .part-name {
     gap: 12px;
     padding-left: 20px;
     padding-right: 20px;
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .header-actions .btn {
+    padding: 0 11px;
   }
 
   .workspace {

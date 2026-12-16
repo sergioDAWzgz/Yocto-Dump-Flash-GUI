@@ -48,6 +48,12 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" class="btn btn-ghost" id="checkUpdateBtn" data-action="check-update" title="Check for updates" data-i18n-title="Check for updates">
+          <svg class="icon spin-when-loading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4v11"/><path d="m7.5 10.8 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/>
+          </svg>
+          <span data-i18n>Check for updates</span>
+        </button>
         <button type="button" class="btn btn-ghost" id="refreshDisksBtn" data-action="refresh-disks" title="Rescan physical disks" data-i18n-title="Rescan physical disks">
           <svg class="icon spin-when-loading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 11a8 8 0 0 0-14.6-4.2L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>
@@ -215,6 +221,7 @@
 
   <div id="toastRoot" class="toast-root" role="status" aria-live="polite" aria-atomic="false"></div>
   <div id="modalRoot" class="modal-layer" hidden></div>
+  <div id="updateLayer" class="modal-layer update-layer" hidden></div>
   <div id="operationLayer" class="operation-layer" hidden></div>
 
   <script src="i18n.js"></script>

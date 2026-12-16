@@ -4,8 +4,10 @@ mod disks;
 mod fastboot;
 mod image;
 mod locale;
+mod network;
 mod ops;
 mod ssh;
+mod update;
 mod uuu;
 mod winio;
 
@@ -52,6 +54,44 @@ fn resolve_output_path(app: &AppHandle, output_path: &str) -> Result<String, Str
 #[tauri::command]
 fn get_system_locale() -> String {
     locale::system_locale()
+}
+
+// ---------------------------------------------------------------------------
+// Auto-updater
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn check_update() -> Result<update::UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(update::check_update)
+        .await
+        .map_err(|e| format!("Update check task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: AppHandle,
+) -> Result<update::UpdateInstallResult, String> {
+    let (busy, _cancel) = take_busy(&app)?;
+    let emit_handle = app.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        update::download_and_install_update(move |progress| {
+            let _ = emit_handle.emit("update-progress", &progress);
+        })
+    })
+    .await;
+    busy.store(false, Ordering::SeqCst);
+    joined.map_err(|e| format!("Update task failed: {e}"))?
+}
+
+// ---------------------------------------------------------------------------
+// Local network scan (SSH hosts + MAC)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn scan_ssh_hosts() -> Result<network::NetworkScanResult, String> {
+    tauri::async_runtime::spawn_blocking(network::scan_ssh_hosts)
+        .await
+        .map_err(|e| format!("Network scan task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -328,6 +368,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_system_locale,
+            check_update,
+            download_and_install_update,
+            scan_ssh_hosts,
             list_disks,
             inspect_disk,
             probe_image,

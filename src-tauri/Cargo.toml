@@ -1,6 +1,6 @@
 [package]
 name = "yocto-dump-flash"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dump and flash raw Yocto disk images on Windows"
 authors = ["sergioDAWzgz"]
 edition = "2021"
@@ -30,6 +30,7 @@ nusb = "0.2"
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",

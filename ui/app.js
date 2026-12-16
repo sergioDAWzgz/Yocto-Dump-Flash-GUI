@@ -66,6 +66,7 @@
     download: '<path d="M12 4v11"/><path d="m7.5 10.8 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/>',
     eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
     eyeOff: '<path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a16 16 0 0 1-2.7 3.5"/><path d="M6.2 7.6A16.4 16.4 0 0 0 2.5 12S6 18.2 12 18.2c1.4 0 2.7-.3 3.8-.8"/><path d="M10 10a2.8 2.8 0 0 0 4 4"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   };
 
   function icon(name, size, extraClass) {
@@ -402,6 +403,23 @@
           handler(event ? event.payload : null);
         });
       },
+      checkUpdate: function () {
+        return runtime.core.invoke('check_update');
+      },
+      downloadAndInstallUpdate: function () {
+        return runtime.core.invoke('download_and_install_update');
+      },
+      listenUpdateProgress: function (handler) {
+        if (!runtime.event || typeof runtime.event.listen !== 'function') {
+          return Promise.resolve(function () {});
+        }
+        return runtime.event.listen('update-progress', function (event) {
+          handler(event ? event.payload : null);
+        });
+      },
+      scanSshHosts: function () {
+        return runtime.core.invoke('scan_ssh_hosts');
+      },
     };
   }
 
@@ -424,7 +442,17 @@
         const value = params.get(name);
         return value === '1' || value === 'true';
       };
-      return { sshMissing: on('previewSshMissing'), uuuMissing: on('previewUuuMissing') };
+      const flag = function (name) {
+        return params ? params.get(name) : null;
+      };
+      return {
+        sshMissing: on('previewSshMissing'),
+        uuuMissing: on('previewUuuMissing'),
+        update: flag('previewUpdate'),
+        updateInstall: flag('previewUpdateInstall'),
+        scanEmpty: on('previewScanEmpty'),
+        scanError: on('previewScanError'),
+      };
     })();
 
     const mockDisks = [
@@ -577,6 +605,44 @@
     };
     let mockUuuDownloadedFlag = false;
     let mockSshInstalledFlag = false;
+    const mockUpdateUpToDate = {
+      currentVersion: '0.1.0',
+      latestVersion: '0.1.0',
+      available: false,
+      releaseName: '',
+      releaseNotes: '',
+      publishedAt: '',
+      htmlUrl: '',
+      assetName: null,
+      assetSize: null,
+      assetUrl: null,
+      checksumsUrl: null,
+    };
+    const mockUpdateAvailable = {
+      currentVersion: '0.1.0',
+      latestVersion: '0.2.0',
+      available: true,
+      releaseName: 'Yocto Dump & Flash v0.2.0',
+      releaseNotes: [
+        'Added automatic updates with SHA-256 checksum verification.',
+        'Added SSH network scan with a MAC manufacturer filter for Data Modul AG boards (70:F1:76).',
+        'The installer now runs silently and restarts the app automatically.',
+        'Improved disk detection and error messages.',
+      ].join('\n'),
+      publishedAt: '2026-11-28T10:00:00Z',
+      htmlUrl: '#',
+      assetName: 'Yocto-Dump-Flash_0.2.0_x64-setup.exe',
+      assetSize: 2_764_752,
+      assetUrl: '#',
+      checksumsUrl: '#',
+    };
+    const mockUpdateInstallerPath = 'C:\\Users\\Demo\\AppData\\Roaming\\com.sergio.yoctodumpflash\\updates\\Yocto-Dump-Flash_0.2.0_x64-setup.exe';
+    const mockSshScanDevices = [
+      { ip: '192.168.1.50', mac: '70:F1:76:12:34:56', macPrefix: '70:F1:76', sshBanner: 'SSH-2.0-dropbear_2022.83', responseMs: 4 },
+      { ip: '192.168.1.77', mac: '70:F1:76:AB:CD:EF', macPrefix: '70:F1:76', sshBanner: 'SSH-2.0-dropbear_2022.83', responseMs: 12 },
+      { ip: '192.168.1.20', mac: 'A4:5E:60:11:22:33', macPrefix: 'A4:5E:60', sshBanner: 'SSH-2.0-OpenSSH_9.6', responseMs: 7 },
+      { ip: '192.168.1.99', mac: null, macPrefix: null, sshBanner: 'SSH-2.0-dropbear_2022.83', responseMs: 31 },
+    ];
     const mockBootloaders = [
       'C:\\images\\flash.bin',
       'C:\\images\\imx-boot-imx8mmevk-sd.bin-flash_evk',
@@ -594,6 +660,7 @@
     const mockSshTrimmedSize = 1090 * MiB + 2 * GiB;
 
     const listeners = new Set();
+    const updateListeners = new Set();
     let mockCancel = null;
     let pickImageCalls = 0;
     let pickBootloaderCalls = 0;
@@ -640,6 +707,16 @@
 
     function emitMock(payload) {
       listeners.forEach(function (listener) {
+        try {
+          listener(payload);
+        } catch (_) {
+          // A broken listener must not break the simulation.
+        }
+      });
+    }
+
+    function emitUpdateMock(payload) {
+      updateListeners.forEach(function (listener) {
         try {
           listener(payload);
         } catch (_) {
@@ -1106,6 +1183,95 @@
         listeners.add(handler);
         return Promise.resolve(function () { listeners.delete(handler); });
       },
+      checkUpdate: function () {
+        return wait(600).then(function () {
+          if (previewFlags.update === 'error') throw 'Network error: could not reach GitHub.';
+          if (previewFlags.update === '1') return clone(mockUpdateAvailable);
+          return clone(mockUpdateUpToDate);
+        });
+      },
+      downloadAndInstallUpdate: function () {
+        return new Promise(function (resolve, reject) {
+          const total = mockUpdateAvailable.assetSize;
+          const durationMs = 2600;
+          const startedAt = Date.now();
+          const failInstall = previewFlags.updateInstall === 'error';
+          let intervalId = null;
+          let finished = false;
+
+          function emitProgress(phase, done, totalBytes, percent, message) {
+            emitUpdateMock({
+              phase: phase,
+              done: Math.round(done),
+              total: Math.round(totalBytes),
+              percent: clamp(percent, 0, 100),
+              message: message,
+            });
+          }
+
+          function cleanup() {
+            if (intervalId) {
+              window.clearInterval(intervalId);
+              intervalId = null;
+            }
+          }
+
+          emitProgress('preparing', 0, 0, 0, t('Preparing update…'));
+          intervalId = window.setInterval(function () {
+            if (finished) return;
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 380) {
+              emitProgress('preparing', 0, 0, (elapsed / 380) * 4, t('Preparing update…'));
+              return;
+            }
+            if (elapsed < 1850) {
+              const frac = (elapsed - 380) / (1850 - 380);
+              emitProgress('downloading', total * frac, total, 4 + frac * 84, t('Downloading installer…'));
+              return;
+            }
+            if (elapsed < 2250) {
+              emitProgress('verifying', total, total, 88 + ((elapsed - 1850) / 400) * 9, t('Verifying checksum…'));
+              if (failInstall && elapsed >= 2050) {
+                finished = true;
+                cleanup();
+                reject('Checksum mismatch for the downloaded update.');
+              }
+              return;
+            }
+            emitProgress('launching', total, total, 97 + Math.min(1, (elapsed - 2250) / 350) * 3, t('Launching installer…'));
+            if (elapsed >= durationMs) {
+              finished = true;
+              cleanup();
+              emitProgress('launching', total, total, 100, t('Launching installer…'));
+              resolve({
+                version: '0.2.0',
+                installerPath: mockUpdateInstallerPath,
+                launched: true,
+                message: t('Installer launched. The app will close and restart automatically.'),
+              });
+            }
+          }, 110);
+        });
+      },
+      listenUpdateProgress: function (handler) {
+        updateListeners.add(handler);
+        return Promise.resolve(function () { updateListeners.delete(handler); });
+      },
+      scanSshHosts: function () {
+        return wait(1100).then(function () {
+          if (previewFlags.scanError) throw 'Failed to enumerate local network interfaces.';
+          if (previewFlags.scanEmpty) {
+            return { subnets: ['192.168.1.0/24'], scannedHosts: 254, sshHostsCount: 0, devices: [], warnings: [] };
+          }
+          return {
+            subnets: ['192.168.1.0/24'],
+            scannedHosts: 254,
+            sshHostsCount: mockSshScanDevices.length,
+            devices: clone(mockSshScanDevices),
+            warnings: [],
+          };
+        });
+      },
     };
   }
 
@@ -1121,6 +1287,7 @@
     tabFlash: document.getElementById('tab-flash'),
     tabDump: document.getElementById('tab-dump'),
     refreshBtn: document.getElementById('refreshDisksBtn'),
+    checkUpdateBtn: document.getElementById('checkUpdateBtn'),
     viewFlash: document.getElementById('view-flash'),
     viewDump: document.getElementById('view-dump'),
     flashTransportOptions: document.getElementById('flashTransportOptions'),
@@ -1149,6 +1316,7 @@
     statusText: document.getElementById('statusText'),
     toastRoot: document.getElementById('toastRoot'),
     modalRoot: document.getElementById('modalRoot'),
+    updateLayer: document.getElementById('updateLayer'),
     operationLayer: document.getElementById('operationLayer'),
   };
 
@@ -1188,6 +1356,37 @@
       showPassword: false,
       probeToken: 0,
       probe: { status: 'idle', key: null, data: null, error: null },
+      scan: newSshScanState(),
+    };
+  }
+
+  // Default board manufacturer prefix: Data Modul AG (eDM-SBC-iMX8Mm).
+  const DEFAULT_MAC_PREFIX = '70:F1:76';
+
+  function newSshScanState() {
+    return {
+      status: 'idle',
+      token: 0,
+      result: null,
+      error: null,
+      filter: DEFAULT_MAC_PREFIX,
+      onlyMatching: true,
+      selectedIp: null,
+    };
+  }
+
+  function newUpdateState() {
+    return {
+      open: false,
+      status: 'idle',
+      checking: false,
+      info: null,
+      error: null,
+      errorKind: null,
+      progress: { phase: 'preparing', done: 0, total: 0, percent: 0, message: '' },
+      result: null,
+      installToken: 0,
+      prompted: false,
     };
   }
 
@@ -1264,10 +1463,12 @@
     sshFlash: newSshState(),
     sshDump: newSshState(),
     sshClient: newSshClientState(),
+    update: newUpdateState(),
   };
 
   let operationSeq = 0;
   let lastFocusBeforeLayer = null;
+  let updateUnlisten = null;
   let toasts = [];
   let toastSeq = 0;
   const toastTimers = new Map();
@@ -1323,6 +1524,54 @@
     return sshClientReady()
       ? t('Press Enter in any field to test. Any change requires a new test.')
       : t('The OpenSSH Client is required to test and use this connection.');
+  }
+
+  function sshScanSlotId(scope) {
+    return scope === 'dump' ? 'sshDumpScanSlot' : 'sshFlashScanSlot';
+  }
+
+  function sshScanAreaId(scope) {
+    return scope === 'dump' ? 'sshDumpScan' : 'sshFlashScan';
+  }
+
+  function sshScanResultsId(scope) {
+    return scope === 'dump' ? 'sshDumpScanResults' : 'sshFlashScanResults';
+  }
+
+  function sshScanInputId(scope) {
+    return scope === 'dump' ? 'sshDumpScanPrefix' : 'sshFlashScanPrefix';
+  }
+
+  function sshScanCheckId(scope) {
+    return scope === 'dump' ? 'sshDumpScanOnly' : 'sshFlashScanOnly';
+  }
+
+  // MAC matching: strip separators, uppercase hex. A device matches when its
+  // normalized MAC starts with any normalized prefix.
+  function normalizeMacHex(value) {
+    return String(value == null ? '' : value).replace(/[\s:.-]/g, '').toUpperCase();
+  }
+
+  function parseMacPrefixes(text) {
+    const parts = String(text == null ? '' : text).split(',');
+    const prefixes = [];
+    let malformed = false;
+    parts.forEach(function (part) {
+      const compact = String(part).replace(/[\s:.-]/g, '').toUpperCase();
+      if (!compact) return;
+      if (!/^[0-9A-F]+$/.test(compact)) {
+        malformed = true;
+        return;
+      }
+      prefixes.push(compact);
+    });
+    return { prefixes: prefixes, malformed: malformed };
+  }
+
+  function deviceMatchesPrefixes(device, prefixes) {
+    const mac = normalizeMacHex(device && device.mac);
+    if (!mac || !prefixes.length) return false;
+    return prefixes.some(function (prefix) { return mac.indexOf(prefix) === 0; });
   }
 
   function sshClientReady() {
@@ -1426,6 +1675,12 @@
     els.refreshBtn.disabled = busy || state.disksLoading;
     els.refreshBtn.classList.toggle('is-loading', state.disksLoading);
     els.refreshBtn.setAttribute('aria-busy', state.disksLoading ? 'true' : 'false');
+
+    const upd = state.update;
+    const updateChecking = Boolean(upd.checking);
+    els.checkUpdateBtn.disabled = busy || updateChecking || upd.status === 'running';
+    els.checkUpdateBtn.classList.toggle('is-loading', updateChecking);
+    els.checkUpdateBtn.setAttribute('aria-busy', updateChecking ? 'true' : 'false');
   }
 
   function renderStatus() {
@@ -1469,11 +1724,13 @@
 
   function syncLayers() {
     const confirmOpen = Boolean(state.confirm);
+    const updateOpen = Boolean(state.update.open);
     const opOpen = state.operation.status !== 'idle';
     els.modalRoot.hidden = !confirmOpen;
+    els.updateLayer.hidden = !updateOpen;
     els.operationLayer.hidden = !opOpen;
 
-    const anyOpen = confirmOpen || opOpen;
+    const anyOpen = confirmOpen || updateOpen || opOpen;
     els.app.inert = anyOpen;
     document.body.classList.toggle('has-layer', anyOpen);
   }
@@ -2367,6 +2624,142 @@
     '</div>';
   }
 
+  function sshScanResultsHTML(scope) {
+    const st = sshScopeState(scope);
+    const scan = st.scan;
+    const result = scan.result;
+    if (!result) return '';
+
+    const devices = result.devices || [];
+    const parsed = parseMacPrefixes(scan.filter);
+    const prefixes = parsed.prefixes;
+    const filterActive = scan.onlyMatching && prefixes.length > 0;
+    const subnetsText = result.subnets.length ? result.subnets.join(', ') : '—';
+    const rows = devices.map(function (d) {
+      return { device: d, matched: deviceMatchesPrefixes(d, prefixes) };
+    });
+    const visible = filterActive ? rows.filter(function (row) { return row.matched; }) : rows;
+    const hiddenCount = rows.length - visible.length;
+    let html = '';
+
+    html += '<div class="ssh-scan-summary">' + esc(t('Scanned {subnets} · {scannedHosts} hosts · {sshHostsCount} SSH host(s) found.', {
+      subnets: subnetsText,
+      scannedHosts: result.scannedHosts,
+      sshHostsCount: result.sshHostsCount,
+    })) + '</div>';
+
+    if (!prefixes.length) {
+      html += '<div class="detail-note is-warn ssh-scan-notice">' + icon('warning', 14) +
+        '<span>' + esc(t('Enter at least one hex MAC prefix.')) + '</span></div>';
+    }
+
+    if (result.warnings.length) {
+      html += result.warnings.map(function (warning) {
+        return '<div class="detail-note is-warn ssh-scan-notice">' + icon('warning', 14) +
+          '<span><strong>' + esc(t('Warning')) + '</strong> ' + esc(warning) + '</span></div>';
+      }).join('');
+    }
+
+    if (devices.length === 0) {
+      html += '<div class="ssh-scan-empty">' +
+        '<p class="ssh-scan-empty-title">' + esc(t('No devices with SSH port 22 were reachable on the local network.')) + '</p>' +
+        '<p class="ssh-scan-empty-sub">' + esc(t('Scanned subnets: {subnets}', { subnets: subnetsText })) + '</p>' +
+      '</div>';
+      return html;
+    }
+
+    if (visible.length === 0) {
+      html += '<div class="ssh-scan-empty">' +
+        '<p class="ssh-scan-empty-title">' + esc(t('No SSH hosts match the MAC prefix filter ({filteredCount} other SSH device(s) hidden).', { filteredCount: hiddenCount })) + '</p>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="ssh-scan-show-all" data-ssh-scope="' + esc(scope) + '">' + esc(t('Show all')) + '</button>' +
+      '</div>';
+      return html;
+    }
+
+    html += '<ul class="ssh-scan-list" aria-label="' + esc(t('SSH devices found')) + '">';
+    visible.forEach(function (row) {
+      const d = row.device;
+      const selected = scan.selectedIp === d.ip;
+      const matched = row.matched;
+      const rowClasses = ['ssh-scan-device'];
+      if (selected) rowClasses.push('is-selected');
+      if (!matched && prefixes.length > 0) rowClasses.push('is-not-matched');
+      let badges = '';
+      if (prefixes.length > 0) {
+        badges += matched
+          ? '<span class="scan-badge is-match">' + esc(t('Matches MAC filter')) + '</span>'
+          : '<span class="scan-badge">' + esc(t('Not matched')) + '</span>';
+      }
+      if (selected) {
+        badges += '<span class="scan-badge is-selected">' + icon('check', 11) + esc(t('Selected')) + '</span>';
+      }
+      html += '<li class="' + rowClasses.join(' ') + '" data-scan-ip="' + esc(d.ip) + '">' +
+        '<div class="ssh-scan-device-main">' +
+          '<div class="ssh-scan-device-head">' +
+            '<span class="ssh-scan-ip">' + esc(d.ip) + '</span>' +
+            badges +
+            (d.responseMs != null ? '<span class="ssh-scan-ms">' + esc(t('{ms} ms', { ms: Math.round(d.responseMs) })) + '</span>' : '') +
+          '</div>' +
+          '<div class="ssh-scan-device-meta">' +
+            '<span class="ssh-scan-mac' + (d.mac ? '' : ' is-missing') + '">' + esc(d.mac ? d.mac : t('MAC unavailable')) + '</span>' +
+            (d.sshBanner ? '<span class="ssh-scan-banner" title="' + esc(d.sshBanner) + '">' + esc(d.sshBanner) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small ssh-scan-use" data-action="ssh-scan-use" data-ssh-scope="' + esc(scope) + '" data-ip="' + esc(d.ip) + '" aria-pressed="' + (selected ? 'true' : 'false') + '"' + (isBusy() ? ' disabled' : '') + '>' + esc(t('Use')) + '</button>' +
+      '</li>';
+    });
+    html += '</ul>';
+
+    if (filterActive && hiddenCount > 0) {
+      html += '<div class="ssh-scan-hidden">' +
+        '<span>' + esc(t('{count} other SSH device(s) hidden by the MAC filter.', { count: hiddenCount })) + '</span>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="ssh-scan-show-all" data-ssh-scope="' + esc(scope) + '">' + esc(t('Show all')) + '</button>' +
+      '</div>';
+    }
+
+    return html;
+  }
+
+  function sshScanAreaHTML(scope) {
+    const scan = sshScopeState(scope).scan;
+    const areaId = sshScanAreaId(scope);
+    if (scan.status === 'idle') return '';
+    if (scan.status === 'scanning') {
+      return '<div class="ssh-scan" id="' + esc(areaId) + '">' +
+        '<div class="target-strip is-busy" role="status">' +
+          '<span class="spinner spinner-sm" aria-hidden="true"></span>' +
+          '<div class="target-strip-body"><span class="target-strip-title">' + esc(t('Scanning local network for SSH hosts (port 22)…')) + '</span></div>' +
+        '</div>' +
+      '</div>';
+    }
+    if (scan.status === 'error') {
+      return '<div class="ssh-scan" id="' + esc(areaId) + '">' +
+        '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+          '<div class="inline-error-body"><strong>' + esc(t('Network scan failed')) + '</strong>' + esc(scan.error || t('Network scan failed')) + '</div>' +
+          '<button type="button" class="btn btn-secondary btn-small" data-action="ssh-scan" data-ssh-scope="' + esc(scope) + '"' + (isBusy() ? ' disabled' : '') + '>' + esc(t('Retry')) + '</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    const filterId = sshScanInputId(scope);
+    const checkId = sshScanCheckId(scope);
+    return '<div class="ssh-scan" id="' + esc(areaId) + '">' +
+      '<div class="ssh-scan-controls">' +
+        '<div class="ssh-scan-filter">' +
+          '<label class="field-label" for="' + esc(filterId) + '">' + esc(t('MAC prefix filter')) + '</label>' +
+          '<input class="text-input" id="' + esc(filterId) + '" data-ssh-scan-field="prefixes" data-ssh-scope="' + esc(scope) + '" type="text" spellcheck="false" autocomplete="off" autocapitalize="characters" value="' + esc(scan.filter) + '">' +
+        '</div>' +
+        '<label class="check-row ssh-scan-check" for="' + esc(checkId) + '">' +
+          '<input type="checkbox" id="' + esc(checkId) + '" data-ssh-scan-field="onlyMatching" data-ssh-scope="' + esc(scope) + '"' + (scan.onlyMatching ? ' checked' : '') + '>' +
+          '<span class="checkbox-ui" aria-hidden="true">' + icon('check', 12) + '</span>' +
+          '<span class="check-text"><span class="check-title">' + esc(t('Only show matching MAC prefix')) + '</span></span>' +
+        '</label>' +
+      '</div>' +
+      '<p class="field-hint ssh-scan-hint">' + esc(t('Board manufacturer MAC prefix (Data Modul AG = 70:F1:76). Comma-separated prefixes allowed; matches from the start of the MAC.')) + '</p>' +
+      '<div class="ssh-scan-results" id="' + esc(sshScanResultsId(scope)) + '" aria-live="polite">' + sshScanResultsHTML(scope) + '</div>' +
+    '</div>';
+  }
+
   function sshExtrasHTML(scope) {
     const st = sshScopeState(scope);
     const p = st.probe;
@@ -2436,6 +2829,7 @@
     const st = sshScopeState(scope);
     const busy = isBusy();
     const testing = st.probe.status === 'testing';
+    const scanning = st.scan.status === 'scanning';
     const dis = busy ? ' disabled' : '';
     const pwdId = sshPasswordId(scope);
     const eyeLabel = st.showPassword ? t('Hide password') : t('Show password');
@@ -2474,9 +2868,14 @@
           (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
           '<span>' + esc(testing ? t('Testing…') : t('Test connection')) + '</span>' +
         '</button>' +
+        '<button type="button" class="btn btn-secondary ssh-scan-btn" data-action="ssh-scan" data-ssh-scope="' + esc(scope) + '"' + (busy || scanning ? ' disabled' : '') + (scanning ? ' aria-busy="true"' : '') + '>' +
+          (scanning ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('search', 15)) +
+          '<span>' + esc(scanning ? t('Scanning network…') : t('Scan network')) + '</span>' +
+        '</button>' +
         '<span class="ssh-test-note" id="' + esc(sshTestNoteId(scope)) + '">' + esc(sshTestNoteText()) + '</span>' +
       '</div>' +
       '<div class="target-extras" id="' + sshExtrasId(scope) + '" aria-live="polite">' + sshExtrasHTML(scope) + '</div>' +
+      '<div class="ssh-scan-slot" id="' + esc(sshScanSlotId(scope)) + '">' + sshScanAreaHTML(scope) + '</div>' +
     '</div>';
   }
 
@@ -3354,7 +3753,7 @@
   function captureFocusOrigin() {
     const active = document.activeElement;
     if (!active || active === document.body) return;
-    if (active.closest('#modalRoot, #operationLayer')) return;
+    if (active.closest('#modalRoot, #updateLayer, #operationLayer')) return;
     const descriptor = describeFocusTarget(active);
     if (descriptor) lastFocusBeforeLayer = descriptor;
   }
@@ -3428,6 +3827,7 @@
 
   function getActiveLayer() {
     if (!els.modalRoot.hidden) return els.modalRoot;
+    if (!els.updateLayer.hidden) return els.updateLayer;
     if (!els.operationLayer.hidden) return els.operationLayer;
     return null;
   }
@@ -4371,6 +4771,145 @@
     revealElement(document.getElementById(sshExtrasId(scope)));
   }
 
+  function normalizeSshScanDevice(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const hasMac = src.mac != null && String(src.mac).trim() !== '';
+    const hasBanner = src.sshBanner != null && String(src.sshBanner).trim() !== '';
+    const response = src.responseMs == null ? null : Number(src.responseMs);
+    return {
+      ip: String(src.ip == null ? '' : src.ip).trim(),
+      mac: hasMac ? String(src.mac).trim() : null,
+      macPrefix: src.macPrefix == null || String(src.macPrefix).trim() === '' ? null : String(src.macPrefix).trim(),
+      sshBanner: hasBanner ? String(src.sshBanner).trim() : null,
+      responseMs: response != null && Number.isFinite(response) ? response : null,
+    };
+  }
+
+  function normalizeSshScanResult(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const devices = Array.isArray(src.devices)
+      ? src.devices.map(normalizeSshScanDevice).filter(function (d) { return Boolean(d.ip); })
+      : [];
+    return {
+      subnets: Array.isArray(src.subnets) ? src.subnets.filter(function (s) { return typeof s === 'string' && s.trim(); }).map(function (s) { return s.trim(); }) : [],
+      scannedHosts: num(src.scannedHosts),
+      sshHostsCount: src.sshHostsCount == null ? devices.length : num(src.sshHostsCount),
+      devices: devices,
+      warnings: Array.isArray(src.warnings) ? src.warnings.filter(function (w) { return typeof w === 'string' && w.trim().length > 0; }) : [],
+    };
+  }
+
+  function syncSshScanButton(scope, btn) {
+    if (!btn) return;
+    const scanning = sshScopeState(scope).scan.status === 'scanning';
+    btn.disabled = isBusy() || scanning;
+    if (scanning) btn.setAttribute('aria-busy', 'true');
+    else btn.removeAttribute('aria-busy');
+    btn.innerHTML = (scanning ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('search', 15)) +
+      '<span>' + esc(scanning ? t('Scanning network…') : t('Scan network')) + '</span>';
+  }
+
+  function renderSshScanResults(scope) {
+    const el = document.getElementById(sshScanResultsId(scope));
+    if (!el) return;
+    el.innerHTML = sshScanResultsHTML(scope);
+  }
+
+  function updateSshScanUI(scope) {
+    const slot = document.getElementById(sshScanSlotId(scope));
+    if (slot) slot.innerHTML = sshScanAreaHTML(scope);
+    const btn = document.querySelector('button.ssh-scan-btn[data-ssh-scope="' + scope + '"]');
+    syncSshScanButton(scope, btn);
+  }
+
+  async function sshScan(scope) {
+    if (scope !== 'flash' && scope !== 'dump') return;
+    if (isBusy()) return;
+    const st = sshScopeState(scope);
+    const scan = st.scan;
+    if (scan.status === 'scanning') return;
+    const token = ++scan.token;
+    scan.status = 'scanning';
+    scan.error = null;
+    updateSshScanUI(scope);
+    revealElement(document.getElementById(sshScanSlotId(scope)));
+
+    try {
+      const raw = await api.scanSshHosts();
+      if (token !== scan.token) return;
+      scan.result = normalizeSshScanResult(raw);
+      scan.status = 'done';
+      scan.error = null;
+      const ips = scan.result.devices.map(function (d) { return d.ip; });
+      if (scan.selectedIp && ips.indexOf(scan.selectedIp) === -1) scan.selectedIp = null;
+      const currentHost = String(st.host || '').trim();
+      if (!scan.selectedIp && currentHost && ips.indexOf(currentHost) !== -1) scan.selectedIp = currentHost;
+    } catch (err) {
+      if (token !== scan.token) return;
+      scan.status = 'error';
+      scan.error = errMessage(err) || t('Network scan failed');
+      addToast('error', t('Network scan failed: {error}', { error: scan.error }));
+    }
+    updateSshScanUI(scope);
+    revealElement(document.getElementById(sshScanSlotId(scope)));
+  }
+
+  function sshScanUseHost(scope, ip) {
+    if (isBusy()) return;
+    if (scope !== 'flash' && scope !== 'dump') return;
+    const host = String(ip == null ? '' : ip).trim();
+    if (!host) return;
+    const st = sshScopeState(scope);
+    st.host = host;
+    st.scan.selectedIp = host;
+    const key = sshConfigKey(st);
+    if (st.probe.key !== key) {
+      st.probeToken += 1;
+      st.probe = { status: 'idle', key: null, data: null, error: null };
+    }
+    const input = document.getElementById(scope + 'SshHost');
+    if (input) input.value = host;
+    updateSshExtras(scope);
+    renderSshScanResults(scope);
+    renderDerived();
+    const root = document.getElementById(sshScanResultsId(scope));
+    const btn = root ? root.querySelector('button[data-action="ssh-scan-use"][data-ip="' + cssEscape(host) + '"]') : null;
+    if (btn) {
+      try { btn.focus({ preventScroll: true }); } catch (_) { btn.focus(); }
+    }
+    addToast('info', t('Host set to {ip}. Run Test connection when ready.', { ip: host }));
+  }
+
+  function sshScanShowAll(scope) {
+    if (scope !== 'flash' && scope !== 'dump') return;
+    const scan = sshScopeState(scope).scan;
+    scan.onlyMatching = false;
+    const check = document.getElementById(sshScanCheckId(scope));
+    if (check) check.checked = false;
+    renderSshScanResults(scope);
+    if (check) {
+      try { check.focus({ preventScroll: true }); } catch (_) { check.focus(); }
+    }
+  }
+
+  function handleSshScanFilterInput(target) {
+    const scope = target.dataset.sshScope;
+    if (scope !== 'flash' && scope !== 'dump') return;
+    const scan = sshScopeState(scope).scan;
+    if (scan.status !== 'done') return;
+    scan.filter = target.value;
+    renderSshScanResults(scope);
+  }
+
+  function handleSshScanCheckChange(target) {
+    const scope = target.dataset.sshScope;
+    if (scope !== 'flash' && scope !== 'dump') return;
+    const scan = sshScopeState(scope).scan;
+    if (scan.status !== 'done') return;
+    scan.onlyMatching = Boolean(target.checked);
+    renderSshScanResults(scope);
+  }
+
   function togglePassword(actionEl) {
     if (isBusy()) return;
     const scope = actionEl.dataset.sshScope;
@@ -4384,6 +4923,387 @@
     actionEl.setAttribute('aria-label', label);
     actionEl.setAttribute('aria-pressed', st.showPassword ? 'true' : 'false');
     actionEl.title = label;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auto-updater (header check, startup prompt, update dialog)
+  // -------------------------------------------------------------------------
+
+  const UPDATE_PHASE_LABELS = {
+    preparing: 'Preparing',
+    downloading: 'Downloading',
+    verifying: 'Verifying',
+    launching: 'Launching',
+  };
+
+  function updatePhaseLabel(phase) {
+    return t(UPDATE_PHASE_LABELS[phase] || UPDATE_PHASE_LABELS.preparing);
+  }
+
+  function defaultUpdateProgress() {
+    return { phase: 'preparing', done: 0, total: 0, percent: 0, message: '' };
+  }
+
+  function normalizeUpdateInfo(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    let assetSize = null;
+    if (src.assetSize != null) {
+      const n = Number(src.assetSize);
+      if (Number.isFinite(n) && n >= 0) assetSize = n;
+    }
+    return {
+      currentVersion: String(src.currentVersion == null ? '' : src.currentVersion),
+      latestVersion: String(src.latestVersion == null ? '' : src.latestVersion),
+      available: Boolean(src.available),
+      releaseName: String(src.releaseName == null ? '' : src.releaseName),
+      releaseNotes: String(src.releaseNotes == null ? '' : src.releaseNotes),
+      publishedAt: String(src.publishedAt == null ? '' : src.publishedAt),
+      htmlUrl: String(src.htmlUrl == null ? '' : src.htmlUrl),
+      assetName: src.assetName == null || src.assetName === '' ? null : String(src.assetName),
+      assetSize: assetSize,
+      assetUrl: src.assetUrl == null || src.assetUrl === '' ? null : String(src.assetUrl),
+      checksumsUrl: src.checksumsUrl == null || src.checksumsUrl === '' ? null : String(src.checksumsUrl),
+    };
+  }
+
+  function normalizeUpdateInstallResult(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      version: String(src.version == null ? '' : src.version),
+      installerPath: String(src.installerPath == null ? '' : src.installerPath),
+      launched: Boolean(src.launched),
+      message: String(src.message == null ? '' : src.message),
+    };
+  }
+
+  function formatUpdateDate(iso) {
+    const text = String(iso || '').trim();
+    if (!text) return '';
+    const date = new Date(text);
+    if (isNaN(date.getTime())) return text;
+    try {
+      return date.toLocaleDateString(i18n && i18n.lang === 'es' ? 'es-ES' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    } catch (_) {
+      return text;
+    }
+  }
+
+  function updateModalShell(opts) {
+    return '<div class="modal-card update-card ' + opts.variant + '" role="dialog" aria-modal="true" aria-labelledby="updateTitle" aria-describedby="updateDesc" tabindex="-1">' +
+      '<div class="modal-accent"></div>' +
+      '<div class="modal-body">' +
+        '<div class="modal-head">' +
+          '<div class="modal-icon">' + icon(opts.iconName, 21) + '</div>' +
+          '<div><h2 class="modal-title" id="updateTitle">' + esc(opts.title) + '</h2><p class="modal-desc" id="updateDesc">' + opts.desc + '</p></div>' +
+        '</div>' +
+        opts.body +
+      '</div>' +
+      '<div class="modal-actions">' + opts.actions + '</div>' +
+    '</div>';
+  }
+
+  function updateModalHTML(u) {
+    const info = u.info || {};
+    const status = u.status;
+
+    if (status === 'running') {
+      const p = u.progress;
+      const phaseText = updatePhaseLabel(p.phase);
+      const percent = clamp(num(p.percent), 0, 100);
+      return updateModalShell({
+        variant: 'is-update',
+        iconName: 'download',
+        title: t('Installing update'),
+        desc: esc(t('Downloading and verifying the update. Keep the app open.')),
+        body: '<div class="update-progress">' +
+            '<div class="update-progress-head">' +
+              '<span class="update-phase" id="updatePhaseLabel">' + esc(phaseText) + '</span>' +
+              '<span class="update-percent" id="updatePercent">' + Math.round(percent) + '%</span>' +
+            '</div>' +
+            '<div class="progress-track" id="updateProgressBar" role="progressbar" aria-label="' + esc(t('Update progress')) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(percent) + '">' +
+              '<div class="progress-fill" id="updateProgressFill" style="width:' + percent + '%"></div>' +
+            '</div>' +
+            '<div class="update-progress-meta">' +
+              '<span class="update-progress-msg" id="updateProgressMessage" role="status" aria-live="polite">' + esc(localizeProgress(p.message) || phaseText) + '</span>' +
+              '<span class="update-progress-bytes" id="updateProgressBytes">' + esc(p.total > 0 ? formatBytes(p.done) + ' / ' + formatBytes(p.total) : '—') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dump-note update-restart-note">' + icon('info', 16) + '<span>' + esc(t('The app will close and restart automatically.')) + '</span></div>',
+        actions: '<button type="button" class="btn btn-secondary" disabled>' + esc(t('Later')) + '</button>' +
+          '<button type="button" class="btn btn-primary" disabled aria-busy="true"><span class="spinner spinner-sm" aria-hidden="true"></span><span>' + esc(t('Installing update…')) + '</span></button>',
+      });
+    }
+
+    if (status === 'success') {
+      const res = u.result || {};
+      const version = String(res.version || info.latestVersion || '');
+      if (res.launched) {
+        return updateModalShell({
+          variant: 'is-update is-success',
+          iconName: 'checkCircle',
+          title: t('Update is installing'),
+          desc: esc(t('Update v{version} is installing. The app will close and restart automatically.', { version: version || '—' })),
+          body: '<div class="summary-box update-asset">' +
+              summaryRowHTML(t('Version'), 'v' + (version || '—'), '', false) +
+              (res.installerPath ? summaryRowHTML(t('Installer'), basename(res.installerPath), '', false) : '') +
+            '</div>',
+          actions: '<button type="button" class="btn btn-secondary" disabled>' + esc(t('Close')) + '</button>',
+        });
+      }
+      return updateModalShell({
+        variant: 'is-update is-warn',
+        iconName: 'warning',
+        title: t('Installer not started'),
+        desc: esc(t('The update was downloaded, but the installer could not be started automatically.')),
+        body: '<p class="update-result-msg">' + esc(res.message || t('The installer could not be started.')) + '</p>' +
+          '<div class="update-path"><span class="field-label">' + esc(t('Installer path')) + '</span><code>' + esc(res.installerPath || '—') + '</code></div>',
+        actions: '<button type="button" class="btn btn-primary" data-action="update-close" data-autofocus>' + esc(t('Close')) + '</button>',
+      });
+    }
+
+    if (status === 'error') {
+      return updateModalShell({
+        variant: 'is-update is-error',
+        iconName: 'alertCircle',
+        title: t('Could not install the update'),
+        desc: esc(t('The download or verification did not finish. You can retry the installation.')),
+        body: '<div class="inline-error update-error" role="alert">' + icon('alertCircle', 16) +
+            '<div class="inline-error-body"><strong>' + esc(t('Update failed')) + '</strong>' + esc(u.error || t('The update could not be installed.')) + '</div>' +
+          '</div>',
+        actions: '<button type="button" class="btn btn-secondary" data-action="update-close">' + esc(t('Close')) + '</button>' +
+          '<button type="button" class="btn btn-primary" data-action="update-retry" data-autofocus>' + icon('refresh', 15) + '<span>' + esc(t('Retry')) + '</span></button>',
+      });
+    }
+
+    // Available / idle prompt
+    const notes = String(info.releaseNotes || '').replace(/\r\n/g, '\n').trim();
+    const notesHTML = notes
+      ? '<pre class="update-notes-text">' + esc(notes) + '</pre>'
+      : '<p class="update-notes-empty">' + esc(t('No release notes were provided.')) + '</p>';
+    const dateText = formatUpdateDate(info.publishedAt);
+    const metaBits = [];
+    if (info.releaseName) metaBits.push('<span class="update-release-name">' + esc(info.releaseName) + '</span>');
+    if (dateText) metaBits.push('<span class="update-release-date">' + esc(t('Published {date}', { date: dateText })) + '</span>');
+    const metaHTML = metaBits.length
+      ? '<p class="update-release-meta">' + metaBits.join('<span class="update-meta-dot" aria-hidden="true">·</span>') + '</p>'
+      : '';
+    let assetHTML = '';
+    if (info.assetName || info.assetSize != null) {
+      assetHTML = '<div class="summary-box update-asset">' +
+        (info.assetName ? summaryRowHTML(t('Installer'), info.assetName, '', false) : '') +
+        (info.assetSize != null ? summaryRowHTML(t('Size'), formatBytes(info.assetSize), '', false) : '') +
+      '</div>';
+    }
+    return updateModalShell({
+      variant: 'is-update',
+      iconName: 'download',
+      title: t('Update available'),
+      desc: esc(t('A new version of Yocto Dump & Flash is ready to install.')),
+      body: '<div class="update-versions" role="group" aria-label="' + esc(t('Version')) + '">' +
+          '<span class="update-ver"><span class="update-ver-label">' + esc(t('Current')) + '</span><span class="update-ver-num">v' + esc(info.currentVersion || '?') + '</span></span>' +
+          '<span class="update-ver-arrow" aria-hidden="true">' + icon('arrowRight', 16) + '</span>' +
+          '<span class="update-ver is-latest"><span class="update-ver-label">' + esc(t('Latest')) + '</span><span class="update-ver-num">v' + esc(info.latestVersion || '?') + '</span></span>' +
+        '</div>' +
+        metaHTML +
+        '<div class="field-label update-notes-label">' + esc(t('Release notes')) + '</div>' +
+        '<div class="update-notes" tabindex="0" role="region" aria-label="' + esc(t('Release notes')) + '">' + notesHTML + '</div>' +
+        assetHTML,
+      actions: '<button type="button" class="btn btn-secondary" data-action="update-later">' + esc(t('Later')) + '</button>' +
+        '<button type="button" class="btn btn-primary" data-action="update-install" data-autofocus>' + icon('download', 15) + '<span>' + esc(t('Download & install')) + '</span></button>',
+    });
+  }
+
+  function renderUpdateModal() {
+    const u = state.update;
+    if (!u.open || !u.info) {
+      els.updateLayer.innerHTML = '';
+      return;
+    }
+    els.updateLayer.innerHTML = updateModalHTML(u);
+    if (u.status === 'running') syncUpdateProgressDOM();
+  }
+
+  function syncUpdateProgressDOM() {
+    const p = state.update.progress;
+    const percent = clamp(num(p.percent), 0, 100);
+    const phaseText = updatePhaseLabel(p.phase);
+    const phaseEl = document.getElementById('updatePhaseLabel');
+    if (phaseEl) phaseEl.textContent = phaseText;
+    const percentEl = document.getElementById('updatePercent');
+    if (percentEl) percentEl.textContent = Math.round(percent) + '%';
+    const bar = document.getElementById('updateProgressBar');
+    if (bar) {
+      bar.setAttribute('aria-valuenow', String(Math.round(percent)));
+      bar.setAttribute('aria-valuetext', Math.round(percent) + '% · ' + phaseText);
+    }
+    const fill = document.getElementById('updateProgressFill');
+    if (fill) fill.style.width = percent + '%';
+    const msg = document.getElementById('updateProgressMessage');
+    if (msg) msg.textContent = localizeProgress(p.message) || phaseText;
+    const bytes = document.getElementById('updateProgressBytes');
+    if (bytes) bytes.textContent = p.total > 0 ? formatBytes(p.done) + ' / ' + formatBytes(p.total) : '—';
+  }
+
+  function handleUpdateProgress(payload) {
+    const u = state.update;
+    if (!u.open || u.status !== 'running') return;
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const phase = Object.prototype.hasOwnProperty.call(UPDATE_PHASE_LABELS, src.phase) ? src.phase : u.progress.phase;
+    const total = Math.max(0, num(src.total));
+    let done = Math.max(0, num(src.done));
+    if (total > 0) done = Math.min(done, total);
+    const percent = clamp(num(src.percent), 0, 100);
+    u.progress = {
+      phase: phase,
+      done: done,
+      total: total,
+      percent: percent,
+      message: src.message == null ? '' : String(src.message),
+    };
+    syncUpdateProgressDOM();
+  }
+
+  function stopUpdateListener() {
+    const unlisten = updateUnlisten;
+    updateUnlisten = null;
+    if (typeof unlisten === 'function') {
+      try {
+        unlisten();
+      } catch (_) {
+        // Ignore listener teardown failures.
+      }
+    }
+  }
+
+  function openUpdateModal() {
+    const u = state.update;
+    if (u.open) return;
+    if (!u.info || !u.info.available) return;
+    if (state.confirm || isBusy() || state.operation.status !== 'idle') return;
+    captureFocusOrigin();
+    if (!lastFocusBeforeLayer) lastFocusBeforeLayer = { id: 'checkUpdateBtn' };
+    u.open = true;
+    u.status = 'available';
+    u.error = null;
+    u.errorKind = null;
+    u.result = null;
+    u.progress = defaultUpdateProgress();
+    renderUpdateModal();
+    syncLayers();
+    focusAutofocus(els.updateLayer);
+  }
+
+  function closeUpdateModal(options) {
+    const u = state.update;
+    if (!u.open) return;
+    if (u.status === 'running') return;
+    stopUpdateListener();
+    u.installToken += 1;
+    u.open = false;
+    u.status = 'idle';
+    u.error = null;
+    u.errorKind = null;
+    u.result = null;
+    u.progress = defaultUpdateProgress();
+    u.info = null;
+    els.updateLayer.innerHTML = '';
+    syncLayers();
+    if (!options || options.restoreFocus !== false) restoreFocusAfterLayer();
+  }
+
+  async function checkForUpdates(options) {
+    const auto = Boolean(options && options.auto);
+    const u = state.update;
+    if (u.checking || u.status === 'running') return;
+    if (!auto && (isBusy() || u.open)) return;
+
+    u.checking = true;
+    renderHeader();
+
+    let info = null;
+    try {
+      const raw = await api.checkUpdate();
+      info = normalizeUpdateInfo(raw);
+    } catch (err) {
+      u.checking = false;
+      renderHeader();
+      if (!auto) {
+        addToast('error', t('Could not check for updates: {error}', { error: errMessage(err) || t('unknown error') }));
+      }
+      return;
+    }
+
+    u.checking = false;
+    renderHeader();
+    if (!info) return;
+
+    if (!info.available) {
+      if (!auto) addToast('info', t("You're up to date (v{version}).", { version: info.currentVersion || info.latestVersion || '' }));
+      return;
+    }
+
+    u.info = info;
+    if (auto) {
+      if (u.prompted) return;
+      u.prompted = true;
+      if (state.confirm || u.open || isBusy() || state.operation.status !== 'idle') return;
+    }
+    openUpdateModal();
+  }
+
+  async function startUpdateInstall() {
+    const u = state.update;
+    if (!u.open || u.status === 'running') return;
+    if (!u.info) return;
+
+    stopUpdateListener();
+    const token = ++u.installToken;
+    u.status = 'running';
+    u.error = null;
+    u.errorKind = null;
+    u.result = null;
+    u.progress = defaultUpdateProgress();
+    renderUpdateModal();
+    focusAutofocus(els.updateLayer);
+
+    try {
+      const unlisten = await api.listenUpdateProgress(handleUpdateProgress);
+      if (token !== u.installToken || u.status !== 'running') {
+        if (typeof unlisten === 'function') {
+          try { unlisten(); } catch (_) { /* ignore */ }
+        }
+        return;
+      }
+      updateUnlisten = typeof unlisten === 'function' ? unlisten : null;
+    } catch (_) {
+      // Progress events are optional; the install can still complete.
+    }
+
+    try {
+      const raw = await api.downloadAndInstallUpdate();
+      if (token !== u.installToken) return;
+      const res = normalizeUpdateInstallResult(raw);
+      stopUpdateListener();
+      u.result = res;
+      u.status = 'success';
+      u.progress = {
+        phase: 'launching',
+        done: u.progress.total,
+        total: u.progress.total,
+        percent: 100,
+        message: res.message || u.progress.message,
+      };
+      renderUpdateModal();
+      focusAutofocus(els.updateLayer);
+    } catch (err) {
+      if (token !== u.installToken) return;
+      stopUpdateListener();
+      u.status = 'error';
+      u.errorKind = 'install';
+      u.error = errMessage(err) || t('The update could not be installed.');
+      renderUpdateModal();
+      focusAutofocus(els.updateLayer);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -4898,6 +5818,7 @@
     const actionEl = event.target.closest('[data-action]');
     if (!actionEl) {
       if (event.target === els.modalRoot) closeConfirm();
+      else if (event.target === els.updateLayer) closeUpdateModal();
       return;
     }
     if (actionEl.disabled) return;
@@ -4981,6 +5902,32 @@
 
       case 'toggle-password':
         togglePassword(actionEl);
+        break;
+
+      case 'ssh-scan':
+        sshScan(actionEl.dataset.sshScope);
+        break;
+
+      case 'ssh-scan-use':
+        sshScanUseHost(actionEl.dataset.sshScope, actionEl.dataset.ip);
+        break;
+
+      case 'ssh-scan-show-all':
+        sshScanShowAll(actionEl.dataset.sshScope);
+        break;
+
+      case 'check-update':
+        checkForUpdates({ auto: false });
+        break;
+
+      case 'update-later':
+      case 'update-close':
+        closeUpdateModal();
+        break;
+
+      case 'update-install':
+      case 'update-retry':
+        startUpdateInstall();
         break;
 
       case 'refresh-disks':
@@ -5067,6 +6014,11 @@
       return;
     }
 
+    if (target.dataset.sshScanField === 'onlyMatching') {
+      handleSshScanCheckChange(target);
+      return;
+    }
+
     const option = target.dataset.option;
     if (!option || isBusy()) return;
 
@@ -5109,6 +6061,10 @@
     }
     if (!(target instanceof HTMLInputElement)) return;
 
+    if (target.dataset.sshScanField === 'prefixes') {
+      handleSshScanFilterInput(target);
+      return;
+    }
     if (target.dataset.sshField) {
       handleSshFieldInput(target);
       return;
@@ -5144,6 +6100,9 @@
         if (layer === els.modalRoot) {
           event.preventDefault();
           closeConfirm();
+        } else if (layer === els.updateLayer) {
+          event.preventDefault();
+          closeUpdateModal();
         } else if (layer === els.operationLayer && canDismissOperation()) {
           event.preventDefault();
           dismissOperation();
@@ -5318,6 +6277,9 @@
 
     refreshDisks();
     checkSshClient();
+
+    // Startup auto-check: silent in the background, never toasts errors.
+    checkForUpdates({ auto: true });
   }
 
   // Localization resolves the OS/browser language before the first render so
