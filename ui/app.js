@@ -1288,6 +1288,9 @@
     tabDump: document.getElementById('tab-dump'),
     refreshBtn: document.getElementById('refreshDisksBtn'),
     checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+    updateIndicator: document.getElementById('updateIndicator'),
+    updateIndicatorText: document.getElementById('updateIndicatorText'),
+    updateAvailableBtn: document.getElementById('updateAvailableBtn'),
     viewFlash: document.getElementById('view-flash'),
     viewDump: document.getElementById('view-dump'),
     flashTransportOptions: document.getElementById('flashTransportOptions'),
@@ -1681,6 +1684,19 @@
     els.checkUpdateBtn.disabled = busy || updateChecking || upd.status === 'running';
     els.checkUpdateBtn.classList.toggle('is-loading', updateChecking);
     els.checkUpdateBtn.setAttribute('aria-busy', updateChecking ? 'true' : 'false');
+
+    const updateAvailable = Boolean(upd.info && upd.info.available);
+    if (els.updateIndicator) {
+      els.updateIndicator.hidden = !updateAvailable;
+      if (updateAvailable) {
+        els.updateIndicatorText.textContent = t('New version available: v{version}', {
+          version: upd.info.latestVersion || '',
+        });
+        if (els.updateAvailableBtn) {
+          els.updateAvailableBtn.disabled = busy || updateChecking || upd.status === 'running';
+        }
+      }
+    }
   }
 
   function renderStatus() {
@@ -5205,9 +5221,9 @@
     u.errorKind = null;
     u.result = null;
     u.progress = defaultUpdateProgress();
-    u.info = null;
     els.updateLayer.innerHTML = '';
     syncLayers();
+    renderHeader();
     if (!options || options.restoreFocus !== false) restoreFocusAfterLayer();
   }
 
@@ -5238,11 +5254,14 @@
     if (!info) return;
 
     if (!info.available) {
+      u.info = null;
+      renderHeader();
       if (!auto) addToast('info', t("You're up to date (v{version}).", { version: info.currentVersion || info.latestVersion || '' }));
       return;
     }
 
     u.info = info;
+    renderHeader();
     if (auto) {
       if (u.prompted) return;
       u.prompted = true;
@@ -5918,6 +5937,10 @@
 
       case 'check-update':
         checkForUpdates({ auto: false });
+        break;
+
+      case 'open-update':
+        openUpdateModal();
         break;
 
       case 'update-later':

@@ -619,6 +619,9 @@
 
     // ---- Auto-updater ----
     'Check for updates': 'Buscar actualizaciones',
+    'New version available: v{version}': 'Nueva versión disponible: v{version}',
+    'Update now': 'Actualizar ahora',
+    'Open the update prompt': 'Abrir el aviso de actualización',
     'Could not check for updates: {error}': 'No se pudieron buscar actualizaciones: {error}',
     "You're up to date (v{version}).": 'La aplicación está actualizada (v{version}).',
     'Update available': 'Actualización disponible',

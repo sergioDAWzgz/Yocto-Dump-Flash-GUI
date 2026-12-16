@@ -63,6 +63,17 @@
       </div>
     </header>
 
+    <div class="update-banner" id="updateIndicator" role="status" aria-live="polite" hidden>
+      <span class="update-banner-dot" aria-hidden="true"></span>
+      <span class="update-banner-text" id="updateIndicatorText"></span>
+      <button type="button" class="btn btn-update" id="updateAvailableBtn" data-action="open-update" title="Open the update prompt" data-i18n-title="Open the update prompt">
+        <svg class="icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v11"/><path d="m7.5 10.8 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/>
+        </svg>
+        <span data-i18n>Update now</span>
+      </button>
+    </div>
+
     <main class="workspace" id="workspace">
       <!-- ============================== FLASH IMAGE ============================== -->
       <section class="view" id="view-flash" role="tabpanel" aria-labelledby="tab-flash">
