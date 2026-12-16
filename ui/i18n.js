@@ -706,6 +706,7 @@
     [/^Preparing disk dump$/, 'Preparando el volcado del disco'],
     [/^Reading disk and compressing image$/, 'Leyendo el disco y comprimiendo la imagen'],
     [/^Reading disk and writing image$/, 'Leyendo el disco y escribiendo la imagen'],
+    [/^Flushing output file to disk$/, 'Volcando el archivo de salida al disco'],
     [/^Flash complete$/, ES['Flash complete']],
     [/^Dump complete$/, ES['Dump complete']],
     [/^Operation cancelled by user$/, ES['Operation cancelled by user.']],

@@ -148,6 +148,54 @@ impl<F: FnMut(Progress)> Reporter<F> {
     fn finish(&mut self, done: u64, phase: &str, message: &str) {
         self.emit(done, 100.0, phase, message);
     }
+
+    fn emit_custom(
+        &mut self,
+        done: u64,
+        total: u64,
+        percent: f64,
+        phase: &str,
+        message: &str,
+    ) {
+        let elapsed = self.started.elapsed().as_secs_f64();
+        let bytes_per_sec = if elapsed > 0.0 {
+            (done as f64 / elapsed) as u64
+        } else {
+            0
+        };
+        (self.callback)(Progress {
+            operation: self.operation.to_string(),
+            done,
+            total,
+            percent: percent.clamp(0.0, 100.0),
+            phase: phase.to_string(),
+            message: message.to_string(),
+            bytes_per_sec,
+        });
+        self.last_emit = Instant::now();
+    }
+}
+
+pub(crate) fn emit_dump_complete<F: FnMut(Progress)>(
+    callback: &mut F,
+    done: u64,
+    started: Instant,
+) {
+    let elapsed = started.elapsed().as_secs_f64();
+    let bytes_per_sec = if elapsed > 0.0 {
+        (done as f64 / elapsed) as u64
+    } else {
+        0
+    };
+    callback(Progress {
+        operation: "dump".into(),
+        done,
+        total: done,
+        percent: 100.0,
+        phase: "finishing".into(),
+        message: "Dump complete".into(),
+        bytes_per_sec,
+    });
 }
 
 fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
@@ -454,7 +502,7 @@ pub(crate) fn dump_stream<R: Read, W: Write, F: FnMut(Progress)>(
     length: u64,
     compress: bool,
     cancel: &AtomicBool,
-    callback: F,
+    callback: &mut F,
 ) -> Result<u64, String> {
     let mut reporter = Reporter::new("dump", length, callback);
     let message = if compress {
@@ -485,7 +533,15 @@ pub(crate) fn dump_stream<R: Read, W: Write, F: FnMut(Progress)>(
         .flush()
         .map_err(|e| format!("Failed to flush output image: {e}"))?;
     check_cancel(cancel)?;
-    reporter.finish(done, "finishing", "Dump complete");
+    // 100% is emitted by the caller only after the file is finalized (gzip
+    // trailer written) and flushed to disk with sync_all/flush_file_buffers.
+    reporter.emit_custom(
+        done,
+        length,
+        99.0,
+        "finishing",
+        "Flushing output file to disk",
+    );
     Ok(done)
 }
 
@@ -554,7 +610,7 @@ impl Read for DiskReader {
 pub fn dump<F: FnMut(Progress)>(
     req: &DumpRequest,
     cancel: &AtomicBool,
-    callback: F,
+    mut callback: F,
 ) -> Result<DumpResult, String> {
     let started = Instant::now();
 
@@ -599,13 +655,13 @@ pub fn dump<F: FnMut(Progress)>(
     warnings.extend(raw.warnings.clone());
     let mut reader = DiskReader::new(raw, length);
 
-    let result = (|| -> Result<(u64, u64), String> {
+    let result = (|cb: &mut F| -> Result<(u64, u64), String> {
         let file = File::create(output_path)
             .map_err(|e| format!("Cannot create '{}': {e}", output_path.display()))?;
         if req.compress_gzip {
             let mut encoder = GzEncoder::new(file, Compression::new(6));
             let uncompressed =
-                dump_stream(&mut reader, &mut encoder, length, true, cancel, callback)?;
+                dump_stream(&mut reader, &mut encoder, length, true, cancel, cb)?;
             let out = encoder
                 .finish()
                 .map_err(|e| format!("Failed to finish gzip stream: {e}"))?;
@@ -618,8 +674,7 @@ pub fn dump<F: FnMut(Progress)>(
             Ok((written, uncompressed))
         } else {
             let mut out = file;
-            let uncompressed =
-                dump_stream(&mut reader, &mut out, length, false, cancel, callback)?;
+            let uncompressed = dump_stream(&mut reader, &mut out, length, false, cancel, cb)?;
             out.sync_all()
                 .map_err(|e| format!("Failed to sync output image: {e}"))?;
             let written = out
@@ -628,15 +683,18 @@ pub fn dump<F: FnMut(Progress)>(
                 .len();
             Ok((written, uncompressed))
         }
-    })();
+    })(&mut callback);
 
     match result {
-        Ok((bytes_written, uncompressed_bytes)) => Ok(DumpResult {
-            bytes_written,
-            uncompressed_bytes,
-            elapsed_ms: started.elapsed().as_millis() as u64,
-            warnings: std::mem::take(&mut warnings),
-        }),
+        Ok((bytes_written, uncompressed_bytes)) => {
+            emit_dump_complete(&mut callback, uncompressed_bytes, started);
+            Ok(DumpResult {
+                bytes_written,
+                uncompressed_bytes,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+                warnings: std::mem::take(&mut warnings),
+            })
+        }
         Err(e) => {
             // Do not leave a partial/corrupt image behind.
             let _ = std::fs::remove_file(output_path);
@@ -852,17 +910,25 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let mut gz_out: Vec<u8> = Vec::new();
         {
+            let mut events: Vec<(f64, String, String)> = Vec::new();
             let mut encoder = GzEncoder::new(&mut gz_out, Compression::new(6));
-            let written = dump_stream(
-                &mut Cursor::new(source.clone()),
-                &mut encoder,
-                20000,
-                true,
-                &cancel,
-                |_| {},
-            )
-            .unwrap();
+            let written = {
+                let mut cb = |p: Progress| events.push((p.percent, p.phase, p.message));
+                dump_stream(
+                    &mut Cursor::new(source.clone()),
+                    &mut encoder,
+                    20000,
+                    true,
+                    &cancel,
+                    &mut cb,
+                )
+                .unwrap()
+            };
             assert_eq!(written, 20000);
+            assert!(events
+                .iter()
+                .any(|(pct, phase, _)| (*pct - 99.0).abs() < 0.01 && phase == "finishing"));
+            assert!(!events.iter().any(|(pct, _, _)| *pct >= 100.0));
             encoder.finish().unwrap();
         }
         let mut decoded = Vec::new();

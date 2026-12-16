@@ -608,7 +608,7 @@ pub fn flash<F: FnMut(Progress)>(
 pub fn dump<F: FnMut(Progress)>(
     req: &SshDumpRequest,
     cancel: &AtomicBool,
-    callback: F,
+    mut callback: F,
 ) -> Result<DumpResult, String> {
     let started = Instant::now();
     validate_connection(&req.connection)?;
@@ -668,14 +668,14 @@ pub fn dump<F: FnMut(Progress)>(
         })
     });
 
-    let result = (|| -> Result<(u64, u64), String> {
+    let result = (|cb: &mut F| -> Result<(u64, u64), String> {
         let file = File::create(output_path)
             .map_err(|e| format!("Cannot create '{}': {e}", output_path.display()))?;
         let mut limited = stdout.take(length);
         if req.compress_gzip {
             let mut encoder = GzEncoder::new(file, Compression::new(6));
             let uncompressed =
-                ops::dump_stream(&mut limited, &mut encoder, length, true, cancel, callback)?;
+                ops::dump_stream(&mut limited, &mut encoder, length, true, cancel, cb)?;
             if uncompressed != length {
                 return Err(format!(
                     "Remote disk ended early after {uncompressed} of {length} bytes"
@@ -693,8 +693,7 @@ pub fn dump<F: FnMut(Progress)>(
             Ok((written, uncompressed))
         } else {
             let mut out = file;
-            let uncompressed =
-                ops::dump_stream(&mut limited, &mut out, length, false, cancel, callback)?;
+            let uncompressed = ops::dump_stream(&mut limited, &mut out, length, false, cancel, cb)?;
             if uncompressed != length {
                 return Err(format!(
                     "Remote disk ended early after {uncompressed} of {length} bytes"
@@ -708,30 +707,20 @@ pub fn dump<F: FnMut(Progress)>(
                 .len();
             Ok((written, uncompressed))
         }
-    })();
+    })(&mut callback);
 
     match result {
         Ok((bytes_written, uncompressed_bytes)) => {
-            let stderr = stderr_handle
-                .and_then(|h| h.join().ok())
-                .unwrap_or_default();
-            if trimmed {
-                // Remote dd is still streaming past the trimmed length; stop it.
-                let _ = child.kill();
-                let _ = child.wait();
-            } else {
-                let status = child
-                    .wait()
-                    .map_err(|e| format!("Failed to wait for SSH: {e}"))?;
-                if !status.success() && !stderr.is_empty() {
-                    let _ = std::fs::remove_file(output_path);
-                    return Err(exit_error("Remote dd failed", &stderr, status.code()));
-                }
-            }
+            // We already received the expected number of bytes; stop the local
+            // SSH client so it cannot linger waiting for the remote dd to close.
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stderr_handle.and_then(|h| h.join().ok());
             let mut warnings = probe_result.warnings.clone();
             if trimmed {
                 warnings.retain(|w| !w.contains("partition table"));
             }
+            ops::emit_dump_complete(&mut callback, uncompressed_bytes, started);
             Ok(DumpResult {
                 bytes_written,
                 uncompressed_bytes,
