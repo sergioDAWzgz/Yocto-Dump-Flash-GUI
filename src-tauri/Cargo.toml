@@ -1,0 +1,34 @@
+[package]
+name = "yocto-dump-flash"
+version = "0.1.0"
+description = "Dump and flash raw Yocto disk images on Windows"
+authors = ["sergioDAWzgz"]
+edition = "2021"
+
+[lib]
+name = "yocto_dump_flash_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "yocto-dump-flash"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+sha2 = "0.10"
+hex = "0.4"
+rfd = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+] }

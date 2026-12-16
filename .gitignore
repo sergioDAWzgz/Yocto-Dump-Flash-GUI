@@ -1,2 +1,15 @@
 # Agent tooling metadata
 .atl/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Rust / Tauri build output
+src-tauri/target/
+src-tauri/gen/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.log

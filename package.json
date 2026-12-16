@@ -1,0 +1,14 @@
+{
+  "name": "yocto-dump-flash-gui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Windows utility to dump and flash Yocto raw disk images on i.MX boards",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
