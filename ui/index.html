@@ -15,7 +15,7 @@
       <svg class="icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 8.5v5"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.6 17.1A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
       </svg>
-      <span><strong>Preview mode</strong> — the desktop runtime was not detected. Sample disks are shown and operations are simulated.</span>
+      <span><strong>Preview mode</strong> — the desktop runtime was not detected. Sample devices are shown and operations are simulated.</span>
     </div>
 
     <header class="app-header">
@@ -60,6 +60,11 @@
     <main class="workspace" id="workspace">
       <!-- ============================== FLASH IMAGE ============================== -->
       <section class="view" id="view-flash" role="tabpanel" aria-labelledby="tab-flash">
+        <section class="transport-bar" aria-labelledby="flashTransportLabel">
+          <span class="transport-eyebrow" id="flashTransportLabel">Connection</span>
+          <div class="transport-options" id="flashTransportOptions" role="radiogroup" aria-labelledby="flashTransportLabel"></div>
+        </section>
+
         <section class="card source-card" aria-labelledby="flashSourceTitle">
           <div class="card-head">
             <div class="card-title-group">
@@ -83,13 +88,14 @@
                 <span class="step-badge" aria-hidden="true">2</span>
                 <div>
                   <h2 class="card-title" id="flashTargetTitle">Target disk</h2>
-                  <p class="card-sub">Only removable and external disks are selectable.</p>
+                  <p class="card-sub" id="flashTargetSub">Only removable and external disks are selectable.</p>
                 </div>
               </div>
               <span class="count-pill" id="flashDiskCount"></span>
             </div>
             <div class="disk-list" id="flashDiskList" role="radiogroup" aria-labelledby="flashTargetTitle"></div>
             <div class="disk-detail" id="flashDiskDetail"></div>
+            <div class="target-alt" id="flashTargetAlt" hidden></div>
           </section>
 
           <aside class="side-stack" aria-label="Flash options and actions">
@@ -117,6 +123,11 @@
 
       <!-- ============================== DUMP DISK ============================== -->
       <section class="view" id="view-dump" role="tabpanel" aria-labelledby="tab-dump" hidden>
+        <section class="transport-bar" aria-labelledby="dumpTransportLabel">
+          <span class="transport-eyebrow" id="dumpTransportLabel">Connection</span>
+          <div class="transport-options" id="dumpTransportOptions" role="radiogroup" aria-labelledby="dumpTransportLabel"></div>
+        </section>
+
         <section class="card source-card output-card" aria-labelledby="dumpOutputTitle">
           <div class="card-head">
             <div class="card-title-group">
@@ -158,14 +169,15 @@
               <div class="card-title-group">
                 <span class="step-badge" aria-hidden="true">2</span>
                 <div>
-                  <h2 class="card-title" id="dumpSourceTitle">Source disk</h2>
-                  <p class="card-sub">The disk is opened read-only. Nothing is written to it.</p>
+                  <h2 class="card-title" id="dumpTargetTitle">Source disk</h2>
+                  <p class="card-sub" id="dumpTargetSub">The disk is opened read-only. Nothing is written to it.</p>
                 </div>
               </div>
               <span class="count-pill" id="dumpDiskCount"></span>
             </div>
-            <div class="disk-list" id="dumpDiskList" role="radiogroup" aria-labelledby="dumpSourceTitle"></div>
+            <div class="disk-list" id="dumpDiskList" role="radiogroup" aria-labelledby="dumpTargetTitle"></div>
             <div class="disk-detail" id="dumpDiskDetail"></div>
+            <div class="target-alt" id="dumpTargetAlt" hidden></div>
           </section>
 
           <aside class="side-stack" aria-label="Dump options and actions">
@@ -197,7 +209,7 @@
         <span class="status-dot" id="statusIndicator" aria-hidden="true"></span>
         <span id="statusText" role="status" aria-live="polite">Ready</span>
       </div>
-      <div class="status-right">Local raw disk access <span class="status-sep" aria-hidden="true">·</span> No network <span class="status-sep" aria-hidden="true">·</span> Administrator required</div>
+      <div class="status-right">Raw disk <span class="status-sep" aria-hidden="true">·</span> UUU <span class="status-sep" aria-hidden="true">·</span> Fastboot <span class="status-sep" aria-hidden="true">·</span> SSH</div>
     </footer>
   </div>
 

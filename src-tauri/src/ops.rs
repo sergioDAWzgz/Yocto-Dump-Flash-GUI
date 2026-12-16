@@ -72,7 +72,7 @@ pub struct Progress {
 }
 
 /// Abstraction over a writable raw target (physical disk or test double).
-pub trait BlockTarget {
+pub(crate) trait BlockTarget {
     fn sector_size(&self) -> u32;
     fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), String>;
     fn flush(&mut self) -> Result<(), String>;
@@ -211,14 +211,14 @@ fn read_exact_stream<R: Read>(
 }
 
 #[derive(Debug)]
-struct FlashStats {
-    bytes_written: u64,
-    bytes_verified: u64,
-    ranges_verified: u64,
+pub(crate) struct FlashStats {
+    pub(crate) bytes_written: u64,
+    pub(crate) bytes_verified: u64,
+    pub(crate) ranges_verified: u64,
 }
 
 /// Flash the uncompressed image stream to `target`, optionally using a bmap.
-fn flash_stream<R: Read, T: BlockTarget, F: FnMut(Progress)>(
+pub(crate) fn flash_stream<R: Read, T: BlockTarget, F: FnMut(Progress)>(
     reader: &mut R,
     bmap: Option<&Bmap>,
     image_size: u64,
@@ -448,7 +448,7 @@ pub fn flash<F: FnMut(Progress)>(
     })
 }
 
-fn dump_stream<R: Read, W: Write, F: FnMut(Progress)>(
+pub(crate) fn dump_stream<R: Read, W: Write, F: FnMut(Progress)>(
     reader: &mut R,
     writer: &mut W,
     length: u64,

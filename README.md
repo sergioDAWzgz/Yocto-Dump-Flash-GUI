@@ -3,35 +3,87 @@
 Windows desktop utility (Tauri 2 + Rust) to **flash Yocto disk images onto
 boards** and to **dump an already-flashed board back into a flashable image**.
 
-Built for boards whose storage (eMMC, microSD, USB disk) is exposed to the PC as
-a raw USB/physical disk — for example an NXP i.MX 8M Mini board booted into
-U-Boot with the USB Mass Storage gadget (`ums`), or a microSD card in a USB
-card reader.
+It supports four connection transports:
+
+| Transport | Flash | Dump | How it connects |
+|-----------|:-----:|:----:|-----------------|
+| **Raw disk** | yes | yes | U-Boot USB Mass Storage (`ums`), microSD/U disk in a card reader |
+| **UUU** | yes | no | NXP mfgtools `uuu.exe` over USB serial download (SDP / fastboot) |
+| **Fastboot** | yes | no | Native USB fastboot protocol (`download` + `flash:<partition>`) |
+| **SSH** | yes | yes | Booted Linux board via the Windows OpenSSH client (`ssh.exe`) |
 
 ## Features
 
-- **Flash image**: writes raw `.wic`/`.img` or gzip-compressed `.wic.gz`/`.img.gz`
-  images to a physical disk.
-  - Automatic companion `.bmap` detection (`image.wic.gz` → `image.wic.bmap`),
-    with `.bmap` file checksum validation and per-range SHA-256 verification
-    while writing.
-  - When a `.bmap` is present, only mapped blocks are transferred (faster) and
-    skipped blocks are reported; without it the whole image is written
-    sequentially (last sector zero-padded to the sector size).
-- **Dump disk**: reads a board's disk into a `.wic`/`.img` (optionally gzip
-  compressed).
-  - By default it trims the dump at the end of the last partition (for GPT, up
-    to the backup GPT header), reproducing the original `wic` image size so the
-    result can be flashed back directly.
-  - Full-disk dump is available when trimming is disabled.
-- **Safety**:
+- **Raw disk transport** (UMS / SD reader):
+  - **Flash image**: writes raw `.wic`/`.img` or gzip-compressed `.wic.gz`/`.img.gz`
+    images to a physical disk.
+    - Automatic companion `.bmap` detection (`image.wic.gz` → `image.wic.bmap`),
+      with `.bmap` file checksum validation and per-range SHA-256 verification
+      while writing.
+    - When a `.bmap` is present, only mapped blocks are transferred (faster) and
+      skipped blocks are reported; without it the whole image is written
+      sequentially (last sector zero-padded to the sector size).
+  - **Dump disk**: reads a board's disk into a `.wic`/`.img` (optionally gzip
+    compressed).
+    - By default it trims the dump at the end of the last partition (for GPT, up
+      to the backup GPT header), reproducing the original `wic` image size so the
+      result can be flashed back directly.
+    - Full-disk dump is available when trimming is disabled.
   - Only disks reported as USB, SD, MMC or removable can be selected for
-    flashing; fixed system disks are refused by the backend.
-  - Before writing, mounted volumes on the target are locked and dismounted.
-  - Destructive flash requires an explicit confirmation inside the app.
+    flashing; fixed system disks are refused by the backend. Mounted volumes on
+    the target are locked and dismounted before writing.
+- **UUU transport** (flash only):
+  - Wraps NXP's `uuu.exe` (`-v -b emmc_all|sd_all <bootloader> <image>`).
+  - Requires the `uuu.exe` from
+    [nxp-imx/mfgtools releases](https://github.com/nxp-imx/mfgtools/releases)
+    (auto-detected on `PATH`, next to the app, or select it in the UI), a
+    bootloader file (`flash.bin` / `imx-boot`), and the `.wic` / `.wic.gz` image.
+  - `uuu` cannot handle file paths containing spaces; the app rejects them with
+    a clear message before launching.
+  - Live progress is parsed from `uuu` verbose output; the last log lines are
+    shown in the completion summary or error message.
+  - The board must be connected via USB OTG and started in serial-download mode
+    (reset/boot switch). Windows automatically loads the WinUSB driver via the
+    WCID descriptors used by NXP bootloaders; older Windows may need Zadig.
+  - Dumping is not supported over UUU.
+- **Fastboot transport** (flash only):
+  - Native implementation of the USB fastboot protocol using `nusb` (no
+    `fastboot.exe` required). Lists fastboot devices, queries `getvar` info and
+    the partition list, then streams the image with `download:<size>` +
+    `flash:<partition>` (gzip images are decompressed on the fly; `.bmap` is
+    not used).
+  - Target can be a GPT partition name, MBR generic name (e.g. `mmcsd...`),
+    U-Boot partition syntax (e.g. `0.1`) or `gpt`/`mbr` to write the partition
+    table. `reboot` after flashing is optional.
+  - On Windows the fastboot interface needs a WinUSB driver (for example
+    Zadig). Put the board in fastboot from U-Boot with `fastboot usb 0`.
+  - Dumping is not supported: the fastboot protocol has no generic read-back
+    command.
+- **SSH transport** (flash and dump):
+  - Uses the Windows OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`).
+  - Password authentication, including an empty password (as configured by
+    default in the bring-up Yocto image), supplied through the app's own
+    executable acting as `SSH_ASKPASS` helper. Passwords are never logged or
+    displayed.
+  - **Probe** (Test connection) reports kernel, whether the device path is a
+    block device, its size, and the partition table.
+  - **Flash**: streams the uncompressed image into
+    `dd of=<device> bs=4M conv=fsync` on the target.
+  - **Dump**: streams `dd if=<device> bs=4M` to a local `.wic`/`.img` (optional
+    gzip), with optional trim to the last partition end based on the target's
+    partition table.
+  - `.bmap` sparse flashing is not used over SSH (the full image stream is
+    written).
+  - Host keys are not persisted (`StrictHostKeyChecking=no`,
+    `UserKnownHostsFile=NUL`) because boards are reflashed frequently.
+- **Safety**:
+  - Destructive flashes require an explicit erase acknowledgement inside the
+    app (Raw disk, UUU, Fastboot, SSH flash).
+  - Partial dump outputs are deleted on failure/cancel.
   - The release executable carries a `requireAdministrator` manifest (UAC).
-- Progress events (percent, bytes, speed), cooperative cancellation, and clear
-  errors. Partial dump outputs are deleted on failure/cancel.
+- Progress events (percent, bytes, speed), cooperative cancellation for every
+  transport, and clear errors. UUU progress shows percent-only when byte totals
+  are not known.
 
 ## Using it with an i.MX8M board (eDM-SBC-iMX8Mm or similar)
 
@@ -75,15 +127,24 @@ Debug builds (`cargo test`, `npm run dev`) do **not** embed the
 debug app from an elevated terminal when accessing physical disks. Release
 builds embed the manifest and trigger UAC.
 
-### Optional real-image smoke test
+### Optional smoke tests
 
-Set `YOCTO_TEST_IMAGE` to a real Yocto `.wic.gz` (with its companion
-`.wic.bmap`) to exercise the full decompress → bmap map → checksum-verify path
-against a temporary sparse file:
+Set the matching environment variables before `cargo test` to exercise paths
+that need external artifacts:
 
 ```powershell
+# Real Yocto image + bmap: decompress -> bmap map -> checksum verify
 $env:YOCTO_TEST_IMAGE = 'C:\path\to\image.wic.gz'
-cargo test --manifest-path src-tauri/Cargo.toml real_yocto_image_flash_smoke -- --nocapture
+
+# Real uuu.exe: version probe and cancellation of a waiting uuu process
+$env:YOCTO_TEST_UUU_EXE = 'C:\path\to\uuu.exe'
+
+# Windows OpenSSH option validation / connection failure message
+$env:YOCTO_TEST_SSH_FAIL = '1'
+
+# Fake ssh executable for the full SSH flash/probe/dump streaming round-trip
+# (set YDF_FAKE_SSH_FILE inside the test; see ssh.rs)
+$env:YOCTO_TEST_FAKE_SSH = 'C:\path\to\fake_ssh.exe'
 ```
 
 ### Layout
@@ -99,18 +160,33 @@ src-tauri/
   src/image.rs              Image probing (raw/gzip/.bmap companion discovery)
   src/bmap.rs               bmap XML parser, file checksum + range checksum rules
   src/ops.rs                Flash/dump engines, progress, cancellation, tests
+  src/uuu.rs                UUU transport: uuu.exe discovery/probe, scripted flash,
+                            verbose-output progress parser, cancellation
+  src/fastboot.rs           Fastboot transport: USB device discovery (nusb),
+                            fastboot protocol, getvar/partitions, download+flash
+  src/ssh.rs                SSH transport: OpenSSH wrapper, askpass helper env,
+                            remote probe, streamed flash/dump via dd
   tests/fixtures/           Real `.wic.bmap` used by unit tests
   build.rs                  Tauri build + requireAdministrator manifest (release)
 ```
 
 ## Current limitations
 
-- Transport is raw physical-disk access (U-Boot UMS / card reader). UUU
-  serial-download, fastboot and SSH transports are not implemented yet.
-- bmap v2.0 with SHA-256 only (the format produced by Yocto/bmaptool).
+- bmap v2.0 with SHA-256 only (the format produced by Yocto/bmaptool); bmap
+  sparse flashing/verification is only used by the Raw disk transport.
+- UUU and Fastboot cannot dump a board (protocols are flash-oriented).
+- Fastboot flashes a single partition target per operation; whole-image
+  flashing with `wic` is done through UUU or the Raw disk transport.
+- UUU needs an external `uuu.exe` from NXP mfgtools and rejects paths with
+  spaces (an upstream uuu script-substitution limitation).
+- SSH assumes a POSIX shell on the target with `dd`, `uname`, `basename`,
+  `/sys/class/block` and optionally `blockdev`; partition analysis assumes
+  512-byte logical sectors. Host keys are not verified.
+- Fastboot on Windows requires a WinUSB driver bound to the fastboot interface.
 - Dumping does not generate a `.bmap` sidecar; flashing a dumped image without
   a bmap writes the full image sequentially.
 - For gzip images larger than 4 GiB *without* a `.bmap`, the uncompressed size
   read from the gzip trailer wraps modulo 2^32, so the progress total may be
-  wrong (the data written is still correct).
+  wrong (the data written is still correct; SSH/Fastboot also report an error
+  for a zero wrapped size).
 - Windows only.

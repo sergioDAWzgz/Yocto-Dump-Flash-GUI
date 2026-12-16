@@ -47,6 +47,13 @@
     refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.2L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>',
     bolt: '<path d="M13 2.5 4.8 13.4h5.9L9.8 21.5l8.4-11.1h-6L13 2.5Z"/>',
     minus: '<path d="M6 12h12"/>',
+    usb: '<path d="M9 2.5v5.5"/><path d="M15 2.5v5.5"/><path d="M6 8h12v3.6a6 6 0 0 1-12 0V8Z"/><path d="M12 17.6V21.5"/>',
+    terminal: '<rect x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="m7 9.6 3 2.4-3 2.4"/><path d="M12.5 15h4.5"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/>',
+    chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
+    network: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3Z"/>',
+    eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+    eyeOff: '<path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a16 16 0 0 1-2.7 3.5"/><path d="M6.2 7.6A16.4 16.4 0 0 0 2.5 12S6 18.2 12 18.2c1.4 0 2.7-.3 3.8-.8"/><path d="M10 10a2.8 2.8 0 0 0 4 4"/>',
   };
 
   function icon(name, size, extraClass) {
@@ -186,6 +193,106 @@
   }
 
   // -------------------------------------------------------------------------
+  // Connection transports (Raw disk, UUU, Fastboot, SSH)
+  // -------------------------------------------------------------------------
+
+  const UUU_STORAGE_KEY = 'yocto-flash.uuuExecutablePath';
+
+  const TRANSPORTS = [
+    { id: 'raw', name: 'Raw disk', hint: 'UMS / SD card reader', icon: 'drive' },
+    { id: 'uuu', name: 'UUU', hint: 'NXP serial download', icon: 'usb' },
+    { id: 'fastboot', name: 'Fastboot', hint: 'USB fastboot', icon: 'bolt' },
+    { id: 'ssh', name: 'SSH', hint: 'Booted Linux board', icon: 'terminal' },
+  ];
+
+  const UUU_TARGET_NAMES = { emmc: 'eMMC (emmc_all)', sd: 'microSD (sd_all)' };
+  const UUU_TARGET_SHORT = { emmc: 'eMMC', sd: 'microSD' };
+
+  const UUU_NOT_FOUND_MESSAGE = 'NXP mfgtools uuu.exe was not found. Download it from github.com/nxp-imx/mfgtools/releases and select the executable.';
+
+  function transportName(id) {
+    const found = TRANSPORTS.find(function (t) { return t.id === id; });
+    return found ? found.name : 'Raw disk';
+  }
+
+  function uuuTargetName(value) {
+    return UUU_TARGET_NAMES[value] || UUU_TARGET_NAMES.emmc;
+  }
+
+  function uuuTargetShort(value) {
+    return UUU_TARGET_SHORT[value] || UUU_TARGET_SHORT.emmc;
+  }
+
+  function hex4(value) {
+    return '0x' + (Number(value) >>> 0).toString(16).toUpperCase().padStart(4, '0');
+  }
+
+  function fastbootVidPid(device) {
+    const d = device || {};
+    return hex4(d.vendorId) + ':' + hex4(d.productId);
+  }
+
+  function fastbootDeviceLabel(device) {
+    if (!device) return 'Fastboot device';
+    const name = String(device.product || '').trim();
+    return name || 'Fastboot device';
+  }
+
+  function hostLabel(host, username, port) {
+    const h = String(host || '').trim() || 'host';
+    const u = String(username || '').trim();
+    const base = u ? u + '@' + h : h;
+    const p = String(port == null ? '' : port).trim();
+    return (!p || p === '22') ? base : base + ':' + p;
+  }
+
+  function sshConfigKey(st) {
+    return [String(st.host).trim(), String(st.port).trim(), String(st.username).trim(), String(st.password), String(st.devicePath).trim()].join('\u0001');
+  }
+
+  function parsePort(value) {
+    const text = String(value == null ? '' : value).trim();
+    if (!/^\d+$/.test(text)) return null;
+    const n = Number(text);
+    return (n >= 1 && n <= 65535) ? n : null;
+  }
+
+  function sshConfigProblem(st) {
+    if (!String(st.host).trim()) return 'Enter the host name or IP address.';
+    if (parsePort(st.port) == null) return 'Enter a port between 1 and 65535.';
+    if (!String(st.username).trim()) return 'Enter a username.';
+    if (!String(st.devicePath).trim()) return 'Enter the device path (for example /dev/mmcblk2).';
+    return '';
+  }
+
+  function sshRequestConfig(st) {
+    return {
+      host: String(st.host).trim(),
+      port: parsePort(st.port),
+      username: String(st.username).trim(),
+      password: String(st.password),
+      devicePath: String(st.devicePath).trim(),
+    };
+  }
+
+  function loadRememberedUuuPath() {
+    try {
+      const value = window.localStorage.getItem(UUU_STORAGE_KEY);
+      return typeof value === 'string' ? value : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function rememberUuuPath(path) {
+    try {
+      if (path) window.localStorage.setItem(UUU_STORAGE_KEY, String(path));
+    } catch (_) {
+      // Storage is optional; ignore blocked or full storage.
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Backend abstraction: real Tauri runtime or simulated preview
   // -------------------------------------------------------------------------
 
@@ -215,6 +322,36 @@
       },
       startDump: function (request) {
         return runtime.core.invoke('start_dump', { request: request });
+      },
+      pickExecutableFile: function () {
+        return runtime.core.invoke('pick_executable_file');
+      },
+      pickBootloaderFile: function () {
+        return runtime.core.invoke('pick_bootloader_file');
+      },
+      probeUuu: function (executablePath) {
+        return runtime.core.invoke('probe_uuu', { executablePath: executablePath });
+      },
+      startUuu: function (request) {
+        return runtime.core.invoke('start_uuu', { request: request });
+      },
+      listFastbootDevices: function () {
+        return runtime.core.invoke('list_fastboot_devices');
+      },
+      probeFastbootDevice: function (deviceId) {
+        return runtime.core.invoke('probe_fastboot_device', { deviceId: deviceId });
+      },
+      startFastbootFlash: function (request) {
+        return runtime.core.invoke('start_fastboot_flash', { request: request });
+      },
+      sshProbe: function (request) {
+        return runtime.core.invoke('ssh_probe', { request: request });
+      },
+      startSshFlash: function (request) {
+        return runtime.core.invoke('start_ssh_flash', { request: request });
+      },
+      startSshDump: function (request) {
+        return runtime.core.invoke('start_ssh_dump', { request: request });
       },
       cancelOperation: function () {
         return runtime.core.invoke('cancel_operation');
@@ -356,9 +493,70 @@
       },
     ];
 
+    const mockUuu = {
+      path: 'C:\\tools\\mfgtools\\uuu.exe',
+      version: '1.5.165',
+    };
+    const mockBootloaders = [
+      'C:\\images\\flash.bin',
+      'C:\\images\\imx-boot-imx8mmevk-sd.bin-flash_evk',
+    ];
+    const mockFastbootDevices = [
+      { id: 'usb:0x0525:0xA4A5:0A1B2C3D4E5F', vendorId: 0x0525, productId: 0xA4A5, product: 'i.MX 8M Mini EVK', serial: '0A1B2C3D4E5F' },
+      { id: 'usb:0x18D1:0xD00D:FB0000000002', vendorId: 0x18D1, productId: 0xD00D, product: '', serial: 'FB0000000002' },
+    ];
+    const mockSshPartitions = [
+      { index: 1, startBytes: 2 * MiB, sizeBytes: 64 * MiB, type: 'FAT32' },
+      { index: 2, startBytes: 66 * MiB, sizeBytes: 1024 * MiB, type: 'Linux' },
+      { index: 3, startBytes: 1090 * MiB, sizeBytes: 2 * GiB, type: 'Linux' },
+    ];
+    const mockSshDeviceSize = 30_576_541_696;
+    const mockSshTrimmedSize = 1090 * MiB + 2 * GiB;
+
     const listeners = new Set();
     let mockCancel = null;
     let pickImageCalls = 0;
+    let pickBootloaderCalls = 0;
+
+    function mockFastbootProbe(deviceId) {
+      const dev = mockFastbootDevices.find(function (d) { return d.id === deviceId; }) || mockFastbootDevices[0];
+      return {
+        product: dev.product || 'Fastboot device',
+        serial: dev.serial,
+        bootloaderVersion: 'U-Boot 2024.01-imx8mp',
+        protocolVersion: '0.4',
+        partitions: [
+          { name: 'boot', sizeBytes: 64 * MiB, type: 'raw' },
+          { name: 'rootfs', sizeBytes: 1024 * MiB, type: 'raw' },
+          { name: 'gpt', sizeBytes: null, type: 'GPT' },
+          { name: 'mbr', sizeBytes: null, type: 'MBR' },
+          { name: '0.1', sizeBytes: null, type: 'U-Boot syntax' },
+        ],
+      };
+    }
+
+    function mockSshProbe(request) {
+      const devicePath = String(request.devicePath || '');
+      const exists = /^\/dev\//.test(devicePath);
+      const isBlock = exists && /^\/dev\/(mmcblk|sd|nvme|loop|disk)/.test(devicePath);
+      const usable = exists && isBlock;
+      const data = {
+        host: String(request.host || ''),
+        devicePath: devicePath,
+        deviceExists: exists,
+        isBlockDevice: isBlock,
+        deviceSizeBytes: usable ? mockSshDeviceSize : null,
+        trimmedSizeBytes: usable ? mockSshTrimmedSize : null,
+        hasPartitionTable: usable,
+        partitions: usable ? clone(mockSshPartitions) : [],
+        kernel: 'Linux 6.6.22-imx8mp #1 SMP PREEMPT',
+        warnings: [],
+      };
+      if (usable && !/mmcblk|sd/.test(devicePath)) {
+        data.warnings.push('This block device is not an eMMC or SD card. Verify the target path before flashing.');
+      }
+      return data;
+    }
 
     function emitMock(payload) {
       listeners.forEach(function (listener) {
@@ -409,25 +607,15 @@
       };
     }
 
-    function runMock(kind, request) {
+    // Generic simulated operation. `spec.step(t, done)` returns the phase/message
+    // (and for zeroTotal specs a percent) for the current progress fraction.
+    function simulate(spec) {
       return new Promise(function (resolve, reject) {
-        const disk = findDisk(request.diskIndex);
-        const layout = layoutFor(request.diskIndex);
-        const image = kind === 'flash' ? (findImage(request.imagePath) || synthesizeImage(request.imagePath)) : null;
-        const canTrim = Boolean(
-          layout.hasPartitionTable &&
-          Array.isArray(layout.partitions) &&
-          layout.partitions.length > 0 &&
-          layout.trimmedSizeBytes > 0
-        );
-        const total = kind === 'flash'
-          ? Math.max(1, num(image.imageSizeBytes))
-          : Math.max(1, request.trimToPartitions && canTrim ? layout.trimmedSizeBytes : layout.fullSizeBytes);
-
         const startedAt = Date.now();
         const perfStart = (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
-        const durationMs = 5600;
-        let done = 0;
+        const durationMs = spec.durationMs || 5200;
+        const zeroTotal = Boolean(spec.zeroTotal);
+        const total = zeroTotal ? 0 : Math.max(1, num(spec.total));
         let cancelled = false;
         let finished = false;
         let intervalId = null;
@@ -453,15 +641,15 @@
           if (mockCancel === cancel) mockCancel = null;
         }
 
-        function emit(phase, message, overrideDone) {
+        function emit(phase, message, percent, done) {
+          const value = zeroTotal ? 0 : done;
           const elapsedSec = now() / 1000;
-          const value = overrideDone != null ? overrideDone : done;
-          const bps = elapsedSec > 0.05 ? value / elapsedSec : 0;
+          const bps = (!zeroTotal && elapsedSec > 0.05 && value > 0) ? value / elapsedSec : 0;
           emitMock({
-            operation: kind,
+            operation: spec.kind,
             done: Math.round(value),
-            total: Math.round(total),
-            percent: clamp((value / total) * 100, 0, 100),
+            total: zeroTotal ? 0 : Math.round(total),
+            percent: clamp(percent, 0, 100),
             phase: phase,
             message: message,
             bytesPerSec: Math.round(bps),
@@ -476,34 +664,10 @@
             reject('Operation cancelled');
             return;
           }
-          const elapsedMs = Date.now() - startedAt;
-          if (kind === 'flash') {
-            const hasBmap = Boolean(request.bmapPath);
-            const verify = hasBmap && Boolean(request.verifyChecksums);
-            const mappedBytes = image.bmapMappedBlocks && image.bmapBlockSize
-              ? num(image.bmapMappedBlocks) * num(image.bmapBlockSize)
-              : 0;
-            const blocks = num(image.bmapMappedBlocks);
-            resolve({
-              bytesWritten: total,
-              bytesVerified: verify ? mappedBytes : 0,
-              rangesVerified: verify ? Math.ceil(blocks / 16) : 0,
-              checksumOk: verify ? image.bmapChecksumValid !== false : true,
-              elapsedMs: elapsedMs,
-              warnings: [],
-            });
-          } else {
-            const written = request.compressGzip ? Math.round(total * 0.37) : total;
-            resolve({
-              bytesWritten: written,
-              uncompressedBytes: total,
-              elapsedMs: elapsedMs,
-              warnings: [],
-            });
-          }
+          resolve(spec.finish(Date.now() - startedAt));
         }
 
-        emit('preparing', kind === 'flash' ? 'Preparing image and target disk…' : 'Reading partition layout…', 0);
+        emit('preparing', spec.preparingMessage || 'Preparing…', 0, 0);
 
         intervalId = window.setInterval(function () {
           if (cancelled) {
@@ -516,28 +680,216 @@
           }
 
           const t = Math.min(1, now() / durationMs);
-          done = total * t;
-
-          if (kind === 'flash') {
-            const verify = Boolean(request.bmapPath && request.verifyChecksums);
-            if (t < 0.88) emit('writing', 'Writing image data to PhysicalDrive' + disk.index + '…');
-            else if (verify && t < 0.96) emit('verifying', 'Verifying mapped ranges and checksums…');
-            else emit('finishing', 'Finalizing flash…');
+          if (zeroTotal) {
+            const step = spec.step(t, 0);
+            emit(step.phase, step.message, step.percent || 0, 0);
           } else {
-            if (t < 0.86) emit('reading', 'Reading PhysicalDrive' + disk.index + '…');
-            else if (t < 0.96 && request.compressGzip) emit('compressing', 'Compressing image with gzip…');
-            else emit('finishing', request.compressGzip ? 'Finalizing compressed image…' : 'Finalizing image file…');
+            const done = total * t;
+            const step = spec.step(t, done);
+            emit(step.phase, step.message, (done / total) * 100, done);
           }
 
           if (t >= 1) {
             window.clearInterval(intervalId);
             intervalId = null;
-            done = total;
-            emit('finishing', kind === 'flash' ? 'Finalizing flash…' : 'Finalizing image…', total);
+            emit('finishing', spec.finishingMessage || 'Finalizing…', 100, zeroTotal ? 0 : total);
             finishingTimer = window.setTimeout(finish, 280);
           }
         }, 140);
       });
+    }
+
+    function rawFlashSpec(request) {
+      const disk = findDisk(request.diskIndex);
+      const image = findImage(request.imagePath) || synthesizeImage(request.imagePath);
+      const total = Math.max(1, num(image.imageSizeBytes));
+      return {
+        kind: 'flash',
+        total: total,
+        durationMs: 5600,
+        preparingMessage: 'Preparing image and target disk…',
+        finishingMessage: 'Finalizing flash…',
+        step: function (t) {
+          const verify = Boolean(request.bmapPath && request.verifyChecksums);
+          if (t < 0.88) return { phase: 'writing', message: 'Writing image data to PhysicalDrive' + disk.index + '…' };
+          if (verify && t < 0.96) return { phase: 'verifying', message: 'Verifying mapped ranges and checksums…' };
+          return { phase: 'finishing', message: 'Finalizing flash…' };
+        },
+        finish: function (elapsedMs) {
+          const hasBmap = Boolean(request.bmapPath);
+          const verify = hasBmap && Boolean(request.verifyChecksums);
+          const mappedBytes = image.bmapMappedBlocks && image.bmapBlockSize
+            ? num(image.bmapMappedBlocks) * num(image.bmapBlockSize)
+            : 0;
+          const blocks = num(image.bmapMappedBlocks);
+          return {
+            bytesWritten: total,
+            bytesVerified: verify ? mappedBytes : 0,
+            rangesVerified: verify ? Math.ceil(blocks / 16) : 0,
+            checksumOk: verify ? image.bmapChecksumValid !== false : true,
+            elapsedMs: elapsedMs,
+            warnings: [],
+          };
+        },
+      };
+    }
+
+    function rawDumpSpec(request) {
+      const disk = findDisk(request.diskIndex);
+      const layout = layoutFor(request.diskIndex);
+      const canTrim = Boolean(
+        layout.hasPartitionTable &&
+        Array.isArray(layout.partitions) &&
+        layout.partitions.length > 0 &&
+        layout.trimmedSizeBytes > 0
+      );
+      const total = Math.max(1, request.trimToPartitions && canTrim ? layout.trimmedSizeBytes : layout.fullSizeBytes);
+      return {
+        kind: 'dump',
+        total: total,
+        durationMs: 5600,
+        preparingMessage: 'Reading partition layout…',
+        finishingMessage: request.compressGzip ? 'Finalizing compressed image…' : 'Finalizing image file…',
+        step: function (t) {
+          if (t < 0.86) return { phase: 'reading', message: 'Reading PhysicalDrive' + disk.index + '…' };
+          if (t < 0.96 && request.compressGzip) return { phase: 'compressing', message: 'Compressing image with gzip…' };
+          return { phase: 'finishing', message: request.compressGzip ? 'Finalizing compressed image…' : 'Finalizing image file…' };
+        },
+        finish: function (elapsedMs) {
+          const written = request.compressGzip ? Math.round(total * 0.37) : total;
+          return {
+            bytesWritten: written,
+            uncompressedBytes: total,
+            elapsedMs: elapsedMs,
+            warnings: [],
+          };
+        },
+      };
+    }
+
+    function uuuSpec(request) {
+      const image = findImage(request.imagePath) || synthesizeImage(request.imagePath);
+      const imageLabel = image.fileName || basename(request.imagePath) || 'image';
+      const bootLabel = basename(request.bootloaderPath) || 'bootloader';
+      return {
+        kind: 'flash',
+        zeroTotal: true,
+        durationMs: 5200,
+        preparingMessage: 'Starting uuu serial download…',
+        finishingMessage: 'Done.',
+        step: function (t) {
+          if (t < 0.14) return { phase: 'preparing', message: 'Loading bootloader ' + bootLabel + '…', percent: 0 };
+          if (t < 0.5) return { phase: 'writing', message: 'Sending ' + bootLabel + ' over USB…', percent: 0 };
+          if (t < 0.88) return { phase: 'writing', message: 'Writing ' + imageLabel + ' to ' + uuuTargetShort(request.target) + '…', percent: 0 };
+          return { phase: 'finishing', message: 'Waiting for uuu to finish…', percent: 60 };
+        },
+        finish: function (elapsedMs) {
+          return {
+            elapsedMs: elapsedMs,
+            target: request.target,
+            imageName: imageLabel,
+            bootloaderName: bootLabel,
+            logTail: [
+              'uuu (Universal Update Utility) for nxp imx chips -- lib1.5.165',
+              'Success 0   1/ 1 [=================100%=================] SDP: boot -f ' + bootLabel,
+              '1   1 [=================100%=================] SDPV: write -f ' + imageLabel + ' -skp1',
+              'Success 0   1/ 1 [=================100%=================] Done',
+            ],
+            warnings: [],
+          };
+        },
+      };
+    }
+
+    function fastbootSpec(request) {
+      const image = findImage(request.imagePath) || synthesizeImage(request.imagePath);
+      const total = Math.max(1, num(image.imageSizeBytes));
+      const imageLabel = image.fileName || basename(request.imagePath) || 'image';
+      const partition = String(request.partition || 'partition');
+      return {
+        kind: 'flash',
+        total: total,
+        durationMs: 4400,
+        preparingMessage: 'Preparing fastboot session…',
+        finishingMessage: request.rebootAfter ? 'Rebooting device…' : 'Finalizing partition write…',
+        step: function (t) {
+          if (t < 0.1) return { phase: 'preparing', message: 'Preparing fastboot session…' };
+          if (t < 0.9) return { phase: 'writing', message: 'Sending ' + imageLabel + ' to partition ' + partition + '…' };
+          return { phase: 'finishing', message: request.rebootAfter ? 'Rebooting device…' : 'Finalizing partition write…' };
+        },
+        finish: function (elapsedMs) {
+          return {
+            partition: partition,
+            bytesWritten: total,
+            elapsedMs: elapsedMs,
+            warnings: [],
+            rebooted: Boolean(request.rebootAfter),
+          };
+        },
+      };
+    }
+
+    function sshFlashSpec(request) {
+      const image = findImage(request.imagePath) || synthesizeImage(request.imagePath);
+      const total = Math.max(1, num(image.imageSizeBytes));
+      const target = hostLabel(request.host, request.username, request.port);
+      return {
+        kind: 'flash',
+        total: total,
+        durationMs: 4800,
+        preparingMessage: 'Opening SSH session to ' + target + '…',
+        finishingMessage: 'Closing SSH session…',
+        step: function (t) {
+          if (t < 0.1) return { phase: 'preparing', message: 'Opening SSH session to ' + target + '…' };
+          if (t < 0.92) return { phase: 'writing', message: 'Streaming image to ' + request.devicePath + ' on ' + target + '…' };
+          return { phase: 'finishing', message: 'Closing SSH session…' };
+        },
+        finish: function (elapsedMs) {
+          return {
+            bytesWritten: total,
+            bytesVerified: 0,
+            rangesVerified: 0,
+            checksumOk: false,
+            elapsedMs: elapsedMs,
+            warnings: [],
+          };
+        },
+      };
+    }
+
+    function sshDumpSpec(request) {
+      const probe = mockSshProbe(request);
+      const full = num(probe.deviceSizeBytes) || mockSshDeviceSize;
+      const canTrim = Boolean(
+        probe.hasPartitionTable &&
+        Array.isArray(probe.partitions) &&
+        probe.partitions.length > 0 &&
+        num(probe.trimmedSizeBytes) > 0
+      );
+      const total = Math.max(1, request.trimToPartitions && canTrim ? num(probe.trimmedSizeBytes) : full);
+      const target = hostLabel(request.host, request.username, request.port);
+      return {
+        kind: 'dump',
+        total: total,
+        durationMs: 4800,
+        preparingMessage: 'Reading partition layout from ' + request.devicePath + '…',
+        finishingMessage: 'Closing SSH session…',
+        step: function (t) {
+          if (t < 0.1) return { phase: 'preparing', message: 'Reading partition layout from ' + request.devicePath + '…' };
+          if (t < 0.9) return { phase: 'reading', message: 'Reading ' + request.devicePath + ' from ' + target + '…' };
+          if (t < 0.97 && request.compressGzip) return { phase: 'compressing', message: 'Compressing image with gzip…' };
+          return { phase: 'finishing', message: 'Closing SSH session…' };
+        },
+        finish: function (elapsedMs) {
+          const written = request.compressGzip ? Math.round(total * 0.36) : total;
+          return {
+            bytesWritten: written,
+            uncompressedBytes: total,
+            elapsedMs: elapsedMs,
+            warnings: [],
+          };
+        },
+      };
     }
 
     return {
@@ -564,11 +916,71 @@
           return 'C:\\images\\' + (basename(defaultName) || 'disk-dump.wic.gz');
         });
       },
+      pickExecutableFile: function () {
+        return wait(160).then(function () { return mockUuu.path; });
+      },
+      pickBootloaderFile: function () {
+        return wait(160).then(function () {
+          const picked = mockBootloaders[pickBootloaderCalls % mockBootloaders.length];
+          pickBootloaderCalls += 1;
+          return picked;
+        });
+      },
+      probeUuu: function (executablePath) {
+        return wait(340).then(function () {
+          const requested = typeof executablePath === 'string' && executablePath.trim() ? executablePath.trim() : null;
+          if (requested && /not[-_ ]?found|missing/i.test(requested)) {
+            return { found: false, path: null, version: null, message: UUU_NOT_FOUND_MESSAGE };
+          }
+          return {
+            found: true,
+            path: requested || mockUuu.path,
+            version: mockUuu.version,
+            message: 'uuu.exe found.',
+          };
+        });
+      },
+      startUuu: function (request) {
+        return simulate(uuuSpec(request));
+      },
+      listFastbootDevices: function () {
+        return wait(380).then(function () { return clone(mockFastbootDevices); });
+      },
+      probeFastbootDevice: function (deviceId) {
+        return wait(300).then(function () {
+          const dev = mockFastbootDevices.find(function (d) { return d.id === deviceId; });
+          if (!dev) {
+            throw 'Fastboot device ' + deviceId + ' is no longer connected. Reconnect the board in fastboot mode and refresh the list.';
+          }
+          return clone(mockFastbootProbe(dev.id));
+        });
+      },
+      startFastbootFlash: function (request) {
+        return simulate(fastbootSpec(request));
+      },
+      sshProbe: function (request) {
+        return wait(520).then(function () {
+          if (!request || !request.host) throw 'SSH connection failed: host is required.';
+          if (/fail|unreachable|offline/i.test(request.host)) {
+            throw 'SSH connection to ' + request.host + ':' + request.port + ' failed: connection timed out. Check the network link and that SSH is running on the board.';
+          }
+          if (/denied/i.test(request.username) || request.password === 'wrong') {
+            throw 'SSH authentication failed for ' + request.username + '@' + request.host + ': permission denied (password).';
+          }
+          return clone(mockSshProbe(request));
+        });
+      },
+      startSshFlash: function (request) {
+        return simulate(sshFlashSpec(request));
+      },
+      startSshDump: function (request) {
+        return simulate(sshDumpSpec(request));
+      },
       startFlash: function (request) {
-        return runMock('flash', request);
+        return simulate(rawFlashSpec(request));
       },
       startDump: function (request) {
-        return runMock('dump', request);
+        return simulate(rawDumpSpec(request));
       },
       cancelOperation: function () {
         return wait(80).then(function () {
@@ -596,10 +1008,18 @@
     refreshBtn: document.getElementById('refreshDisksBtn'),
     viewFlash: document.getElementById('view-flash'),
     viewDump: document.getElementById('view-dump'),
+    flashTransportOptions: document.getElementById('flashTransportOptions'),
+    dumpTransportOptions: document.getElementById('dumpTransportOptions'),
     flashSourceBody: document.getElementById('flashSourceBody'),
+    flashTargetTitle: document.getElementById('flashTargetTitle'),
+    flashTargetSub: document.getElementById('flashTargetSub'),
     flashDiskList: document.getElementById('flashDiskList'),
     flashDiskCount: document.getElementById('flashDiskCount'),
     flashDiskDetail: document.getElementById('flashDiskDetail'),
+    flashTargetAlt: document.getElementById('flashTargetAlt'),
+    dumpTargetTitle: document.getElementById('dumpTargetTitle'),
+    dumpTargetSub: document.getElementById('dumpTargetSub'),
+    dumpTargetAlt: document.getElementById('dumpTargetAlt'),
     flashOptionsBody: document.getElementById('flashOptionsBody'),
     flashActionZone: document.getElementById('flashActionZone'),
     dumpOutputPath: document.getElementById('dumpOutputPath'),
@@ -630,7 +1050,9 @@
       id: 0,
       status: 'idle',
       kind: null,
+      transport: 'raw',
       context: null,
+      secret: '',
       progress: emptyProgress(),
       result: null,
       error: null,
@@ -641,8 +1063,59 @@
     };
   }
 
+  function newSshState() {
+    return {
+      host: '',
+      port: '22',
+      username: 'root',
+      password: '',
+      devicePath: '/dev/mmcblk2',
+      showPassword: false,
+      probeToken: 0,
+      probe: { status: 'idle', key: null, data: null, error: null },
+    };
+  }
+
+  function newUuuState() {
+    const remembered = loadRememberedUuuPath();
+    return {
+      executablePath: remembered,
+      target: 'emmc',
+      bootloaderPath: '',
+      pickingExec: false,
+      pickingBootloader: false,
+      autoProbed: false,
+      probeToken: 0,
+      probe: {
+        status: 'idle',
+        found: false,
+        path: null,
+        version: null,
+        message: '',
+        error: null,
+        forPath: remembered.trim() || null,
+      },
+    };
+  }
+
+  function newFastbootState() {
+    return {
+      devices: [],
+      listStatus: 'idle',
+      listError: null,
+      listToken: 0,
+      selectedId: null,
+      probeToken: 0,
+      probe: { status: 'idle', deviceId: null, data: null, error: null },
+      partition: '',
+      rebootAfter: true,
+    };
+  }
+
   const state = {
     view: 'flash',
+    flashTransport: 'raw',
+    dumpTransport: 'raw',
     disks: [],
     disksLoading: false,
     diskError: null,
@@ -663,6 +1136,10 @@
     confirm: null,
     operation: idleOperation(),
     preview: previewMode,
+    uuu: newUuuState(),
+    fastboot: newFastbootState(),
+    sshFlash: newSshState(),
+    sshDump: newSshState(),
   };
 
   let operationSeq = 0;
@@ -698,7 +1175,35 @@
     return state.inspect.data;
   }
 
+  function sshScopeState(scope) {
+    return scope === 'dump' ? state.sshDump : state.sshFlash;
+  }
+
+  function sshExtrasId(scope) {
+    return scope === 'dump' ? 'sshDumpExtras' : 'sshFlashExtras';
+  }
+
+  function sshPasswordId(scope) {
+    return scope === 'dump' ? 'sshDumpPassword' : 'sshFlashPassword';
+  }
+
+  // Ready SSH probe for a view; null when stale, idle, testing, failed, or missing the device.
+  function sshProbeData(scope) {
+    const st = sshScopeState(scope);
+    const p = st.probe;
+    if (p.status !== 'ready' || !p.data) return null;
+    if (p.key !== sshConfigKey(st)) return null;
+    return p.data;
+  }
+
+  function sshDumpCanTrim() {
+    const data = sshProbeData('dump');
+    if (!data || !data.deviceExists) return false;
+    return Boolean(data.hasPartitionTable && num(data.trimmedSizeBytes) > 0);
+  }
+
   function trimCapability() {
+    if (state.dumpTransport === 'ssh') return sshDumpCanTrim();
     const data = getInspectedData();
     if (!data) return false;
     return Boolean(
@@ -731,8 +1236,14 @@
   // -------------------------------------------------------------------------
 
   function suggestedOutputName() {
-    const disk = getSelectedDisk();
-    const base = disk ? 'disk-' + disk.index + '-dump' : 'disk-dump';
+    let base;
+    if (state.dumpTransport === 'ssh') {
+      const device = basename(state.sshDump.devicePath.trim());
+      base = (device || 'device') + '-dump';
+    } else {
+      const disk = getSelectedDisk();
+      base = disk ? 'disk-' + disk.index + '-dump' : 'disk-dump';
+    }
     return base + (state.compressGzip ? '.wic.gz' : '.wic');
   }
 
@@ -794,7 +1305,11 @@
       text = 'Disk scan failed';
     } else {
       const disk = getSelectedDisk();
-      if (disk) text = diskTitle(disk) + ' selected';
+      if (state.view === 'flash' && state.flashTransport !== 'raw') {
+        text = transportName(state.flashTransport) + ' selected';
+      } else if (state.view === 'dump' && state.dumpTransport === 'ssh') {
+        text = 'SSH dump selected';
+      } else if (disk) text = diskTitle(disk) + ' selected';
       else if (state.disks.length > 0) text = 'Ready — select a disk';
     }
 
@@ -813,18 +1328,125 @@
     document.body.classList.toggle('has-layer', anyOpen);
   }
 
+  // -------------------------------------------------------------------------
+  // Rendering: connection transport selector (shared by Flash and Dump views)
+  // -------------------------------------------------------------------------
+
+  function transportOptionHTML(view, t, selected, blocked, busy) {
+    const disabled = busy || blocked;
+    const title = blocked
+      ? t.name + ' is available for flashing only. Use Raw disk or SSH to dump a device.'
+      : t.name + ' — ' + t.hint;
+    return '<button type="button" class="transport-option" role="radio" aria-checked="' + (selected ? 'true' : 'false') + '"' +
+      ' data-action="set-transport" data-view="' + esc(view) + '" data-transport="' + esc(t.id) + '"' +
+      ' tabindex="' + (selected && !disabled ? '0' : '-1') + '"' +
+      (disabled ? ' disabled aria-disabled="true"' : '') +
+      ' title="' + esc(title) + '">' +
+      '<span class="transport-icon" aria-hidden="true">' + icon(t.icon, 15) + '</span>' +
+      '<span class="transport-text">' +
+        '<span class="transport-name-line"><span class="transport-name">' + esc(t.name) + '</span>' +
+        (blocked ? '<span class="transport-badge">flash only</span>' : '') + '</span>' +
+        '<span class="transport-hint">' + esc(t.hint) + '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function focusTransportOption(view, id) {
+    const btn = document.querySelector('button.transport-option[data-view="' + view + '"][data-transport="' + id + '"]');
+    if (btn && !btn.disabled) {
+      try {
+        btn.focus({ preventScroll: true });
+      } catch (_) {
+        btn.focus();
+      }
+    }
+  }
+
+  function refocusSelector(selector) {
+    const el = document.querySelector(selector);
+    if (el && !el.disabled) {
+      try {
+        el.focus({ preventScroll: true });
+      } catch (_) {
+        el.focus();
+      }
+    }
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(String(value));
+    return String(value).replace(/["\\]/g, '\\$&');
+  }
+
+  function renderTransportBars() {
+    const busy = isBusy();
+    const active = document.activeElement;
+    const wasTransport = Boolean(active && active.classList && active.classList.contains('transport-option'));
+    const activeView = wasTransport ? active.dataset.view : null;
+    const activeId = wasTransport ? active.dataset.transport : null;
+
+    els.flashTransportOptions.innerHTML = TRANSPORTS.map(function (t) {
+      return transportOptionHTML('flash', t, state.flashTransport === t.id, false, busy);
+    }).join('');
+    els.dumpTransportOptions.innerHTML = TRANSPORTS.map(function (t) {
+      const blocked = t.id !== 'raw' && t.id !== 'ssh';
+      return transportOptionHTML('dump', t, state.dumpTransport === t.id, blocked, busy);
+    }).join('');
+
+    if (activeView && activeId) {
+      const selector = 'button.transport-option[data-view="' + activeView + '"][data-transport="' + activeId + '"]';
+      const btn = document.querySelector(selector);
+      if (btn && !btn.disabled) {
+        try {
+          btn.focus({ preventScroll: true });
+        } catch (_) {
+          btn.focus();
+        }
+      }
+    }
+  }
+
   function renderAll(options) {
     const keepOperation = Boolean(options && options.keepOperation);
     renderHeader();
+    renderTransportBars();
     renderFlashSource();
     renderDumpOutput();
     renderDiskLists();
+    renderFlashTarget();
+    renderDumpTarget();
     renderFlashOptions();
     renderDumpOptions();
     if (!state.confirm) renderConfirm();
     if (!(keepOperation && state.operation.status !== 'idle')) renderOperation();
     renderStatus();
     syncLayers();
+  }
+
+  // Lightweight re-render for input changes: keeps the target form DOM (and focus) intact.
+  function renderDerived() {
+    renderFlashOptions();
+    renderDumpOptions();
+    renderDumpOutput();
+    renderStatus();
+  }
+
+  // Replace the target-alt content and start from the top of the card.
+  function setAltHTML(alt, html) {
+    alt.innerHTML = html;
+    alt.scrollTop = 0;
+  }
+
+  // Scroll the target card's inner scroller just enough to show a probe result.
+  function revealElement(el) {
+    if (!el) return;
+    const scroller = el.closest('.target-alt');
+    if (!scroller) return;
+    const box = el.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    if (view.height <= 0) return;
+    if (box.bottom > view.bottom) scroller.scrollTop += (box.bottom - view.bottom) + 10;
+    else if (box.top < view.top) scroller.scrollTop -= (view.top - box.top) + 10;
   }
 
   // -------------------------------------------------------------------------
@@ -834,6 +1456,9 @@
   function bmapStripHTML(info, status) {
     if (status === 'probing') {
       return '<div class="bmap-strip"><span class="skeleton skeleton-dot"></span><div class="bmap-text"><span class="skeleton skeleton-line"></span></div></div>';
+    }
+    if (state.flashTransport !== 'raw') {
+      return '<div class="bmap-strip"><span class="bmap-icon">' + icon('info', 15) + '</span><div class="bmap-text"><span class="bmap-title">No .bmap for ' + esc(transportName(state.flashTransport)) + '</span><span class="bmap-sub">.bmap is only used by the Raw disk transport</span></div></div>';
     }
     if (status !== 'ready' || !info) {
       return '<div class="bmap-strip"><span class="bmap-icon">' + icon('minus', 15) + '</span><div class="bmap-text"><span class="bmap-title">No .bmap sidecar</span><span class="bmap-sub">Checksum verification unavailable</span></div></div>';
@@ -950,13 +1575,15 @@
     const input = els.dumpOutputPath;
     if (input.value !== state.outputPath) input.value = state.outputPath;
 
+    const sshMode = state.dumpTransport === 'ssh';
+    const sourceLabel = sshMode ? 'SSH device path' : 'selected disk';
     let hint;
     if (!state.outputPath.trim()) {
       hint = 'Enter a file name, or choose a folder with <strong>Browse…</strong>.';
     } else if (state.outputTouched) {
       hint = 'Custom output path. The file name and extension are kept exactly as entered.';
     } else {
-      hint = 'Default name follows the selected disk and compression setting. Use <strong>Browse…</strong> to choose a folder, or type a path.';
+      hint = 'Default name follows the ' + sourceLabel + ' and compression setting. Use <strong>Browse…</strong> to choose a folder, or type a path.';
     }
     els.dumpOutputHint.innerHTML = hint;
     els.browseOutputBtn.disabled = isBusy() || state.browsingOutput;
@@ -1181,6 +1808,399 @@
   }
 
   // -------------------------------------------------------------------------
+  // Rendering: transport target sections (UUU, Fastboot, SSH)
+  // -------------------------------------------------------------------------
+
+  function renderFlashTarget() {
+    const t = state.flashTransport;
+    const alt = els.flashTargetAlt;
+    const rawMode = t === 'raw';
+    els.flashDiskList.hidden = !rawMode;
+    els.flashDiskDetail.hidden = !rawMode;
+    alt.hidden = rawMode;
+    els.flashDiskCount.hidden = false;
+
+    if (rawMode) {
+      els.flashTargetTitle.textContent = 'Target disk';
+      els.flashTargetSub.textContent = 'Only removable and external disks are selectable.';
+      setAltHTML(alt, '');
+      return;
+    }
+
+    if (t === 'uuu') {
+      els.flashTargetTitle.textContent = 'UUU target';
+      els.flashTargetSub.textContent = 'Write over USB serial download with NXP mfgtools uuu.';
+      els.flashDiskCount.hidden = true;
+      setAltHTML(alt, uuuTargetHTML());
+    } else if (t === 'fastboot') {
+      const st = state.fastboot;
+      els.flashTargetTitle.textContent = 'Fastboot target';
+      els.flashTargetSub.textContent = 'Write the image to one partition of a USB fastboot device.';
+      els.flashDiskCount.textContent = st.listStatus === 'loading'
+        ? 'Scanning…'
+        : (st.listStatus === 'error' && st.devices.length === 0 ? 'Unavailable' : st.devices.length + ' found');
+      setAltHTML(alt, fastbootTargetHTML());
+    } else {
+      els.flashTargetTitle.textContent = 'SSH target';
+      els.flashTargetSub.textContent = 'Flash a block device on a booted Linux board over SSH.';
+      els.flashDiskCount.hidden = true;
+      setAltHTML(alt, sshTargetHTML('flash'));
+    }
+  }
+
+  function renderDumpTarget() {
+    const sshMode = state.dumpTransport === 'ssh';
+    els.dumpDiskList.hidden = sshMode;
+    els.dumpDiskDetail.hidden = sshMode;
+    els.dumpTargetAlt.hidden = !sshMode;
+    els.dumpDiskCount.hidden = sshMode;
+
+    if (!sshMode) {
+      els.dumpTargetTitle.textContent = 'Source disk';
+      els.dumpTargetSub.textContent = 'The disk is opened read-only. Nothing is written to it.';
+      setAltHTML(els.dumpTargetAlt, '');
+      return;
+    }
+    els.dumpTargetTitle.textContent = 'SSH source';
+    els.dumpTargetSub.textContent = 'Read a block device from a booted Linux board. Nothing is written to it.';
+    setAltHTML(els.dumpTargetAlt, sshTargetHTML('dump'));
+  }
+
+  // ---- UUU ----
+
+  function uuuProbeStripHTML() {
+    const p = state.uuu.probe;
+    if (p.status === 'checking') {
+      return '<div class="target-strip is-busy" role="status"><span class="spinner" aria-hidden="true"></span><div class="target-strip-body"><span class="target-strip-title">Checking for uuu.exe…</span></div></div>';
+    }
+    if (p.status === 'ready' && p.found) {
+      return '<div class="target-strip is-ok">' + icon('checkCircle', 16) +
+        '<div class="target-strip-body">' +
+          '<span class="target-strip-title">uuu.exe found' + (p.version ? ' · ' + esc(p.version) : '') + '</span>' +
+          '<span class="target-strip-sub mono" title="' + esc(p.path || '') + '">' + esc(p.path || '') + '</span>' +
+        '</div></div>';
+    }
+    if (p.status === 'error') {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>UUU check failed</strong>' + esc(p.error || 'Could not check the executable.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="uuu-check-exec"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    if (p.status === 'notfound') {
+      return '<div class="target-strip is-warn">' + icon('warning', 16) +
+        '<div class="target-strip-body">' +
+          '<span class="target-strip-title">UUU executable not found</span>' +
+          '<span class="target-strip-sub">' + esc(p.message || UUU_NOT_FOUND_MESSAGE) + '</span>' +
+        '</div>' +
+      '</div>';
+    }
+    const idleText = state.uuu.executablePath.trim()
+      ? 'Click <strong>Check</strong> to verify this executable.'
+      : 'Not checked yet. Click <strong>Check</strong> to look for uuu.exe.';
+    return '<div class="target-strip">' + icon('info', 16) +
+      '<div class="target-strip-body"><span class="target-strip-sub">' + idleText + '</span></div>' +
+    '</div>';
+  }
+
+  function uuuTargetHTML() {
+    const busy = isBusy();
+    const st = state.uuu;
+    const dis = busy ? ' disabled' : '';
+    const checking = st.probe.status === 'checking';
+    const bootName = st.bootloaderPath ? basename(st.bootloaderPath) : '';
+    const targets = [
+      { value: 'emmc', label: 'eMMC', mono: 'emmc_all' },
+      { value: 'sd', label: 'microSD', mono: 'sd_all' },
+    ];
+    const segments = targets.map(function (t) {
+      const on = st.target === t.value;
+      return '<button type="button" class="segmented-option" role="radio" aria-checked="' + (on ? 'true' : 'false') + '"' +
+        ' data-action="uuu-set-target" data-uuu-target="' + t.value + '" tabindex="' + (on ? '0' : '-1') + '"' + dis + '>' +
+        '<span>' + esc(t.label) + '</span><span class="seg-mono">' + esc(t.mono) + '</span></button>';
+    }).join('');
+
+    return '<div class="target-alt-body">' +
+      '<div class="target-block">' +
+        '<label class="field-label" for="uuuExecInput">UUU executable</label>' +
+        '<div class="field-row">' +
+          '<input class="text-input mono" id="uuuExecInput" data-uuu-field="executablePath" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Auto-detect uuu.exe (leave empty)" value="' + esc(st.executablePath) + '"' + dis + '>' +
+          '<button type="button" class="btn btn-secondary btn-input" data-action="uuu-browse-exec"' + dis + '>' + icon('folder', 14) + '<span>Browse…</span></button>' +
+          '<button type="button" class="btn btn-secondary btn-input" data-action="uuu-check-exec"' + (busy || checking ? ' disabled' : '') + '>' +
+            (checking ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 14)) + '<span>Check</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="field-hint">Leave empty to auto-detect <span class="mono">uuu.exe</span> on PATH, or select the executable from NXP mfgtools.</p>' +
+        '<div class="target-extras" id="uuuExtras" aria-live="polite">' + uuuProbeStripHTML() + '</div>' +
+      '</div>' +
+      '<div class="target-block">' +
+        '<span class="field-label" id="uuuTargetLabel">Target</span>' +
+        '<div class="segmented" role="radiogroup" aria-labelledby="uuuTargetLabel">' + segments + '</div>' +
+      '</div>' +
+      '<div class="target-block">' +
+        '<span class="field-label">Bootloader image</span>' +
+        '<div class="file-pick' + (bootName ? '' : ' is-empty') + '">' +
+          '<span class="file-pick-mark" aria-hidden="true">' + icon('chip', 16) + '</span>' +
+          '<span class="file-pick-info">' +
+            '<span class="file-pick-name' + (bootName ? '' : ' is-empty') + '" title="' + esc(bootName) + '">' + esc(bootName || 'No bootloader selected') + '</span>' +
+            '<span class="file-pick-path" title="' + esc(st.bootloaderPath) + '">' + esc(st.bootloaderPath || 'flash.bin / imx-boot from your Yocto deploy directory') + '</span>' +
+          '</span>' +
+          (st.bootloaderPath ? '<button type="button" class="icon-btn" data-action="uuu-clear-bootloader" aria-label="Clear bootloader image" title="Clear bootloader"' + dis + '>' + icon('x', 15) + '</button>' : '') +
+          '<button type="button" class="btn btn-secondary btn-small" data-action="uuu-choose-bootloader"' + dis + '>' + icon('folder', 13) + '<span>Choose bootloader…</span></button>' +
+        '</div>' +
+        '<p class="field-hint">Bootloader image required by UUU for serial download (flash.bin / imx-boot from your Yocto deploy dir).</p>' +
+      '</div>' +
+      '<div class="detail-note is-info">' + icon('info', 14) + '<span>UUU writes bootloader then the whole image (.wic, .wic.gz, .bz2, .zst) over USB serial download. Paths containing spaces are rejected by uuu; keep them space-free.</span></div>' +
+    '</div>';
+  }
+
+  // ---- Fastboot ----
+
+  function fastbootDeviceRowHTML(device, selected, busy) {
+    const label = fastbootDeviceLabel(device);
+    const serial = String(device.serial || '').trim();
+    return '<button type="button" class="disk-row' + (selected ? ' is-selected' : '') + '" role="radio" aria-checked="' + (selected ? 'true' : 'false') + '"' +
+      ' data-action="fastboot-select-device" data-device-id="' + esc(device.id) + '"' + (busy ? ' disabled' : '') +
+      ' title="' + esc('Select ' + label) + '">' +
+      '<span class="radio-mark" aria-hidden="true"></span>' +
+      '<span class="disk-main">' +
+        '<span class="disk-title-line">' +
+          '<span class="disk-model">' + esc(label) + '</span>' +
+          '<span class="bus-badge bus-usb">Fastboot</span>' +
+        '</span>' +
+        '<span class="disk-subline">' +
+          '<span class="mono">' + esc(fastbootVidPid(device)) + '</span>' +
+          (serial ? '<span class="sep">·</span><span class="serial" title="' + esc('Serial: ' + serial) + '">SN ' + esc(serial) + '</span>' : '') +
+        '</span>' +
+      '</span>' +
+    '</button>';
+  }
+
+  function fastbootListHTML() {
+    const st = state.fastboot;
+    if (st.listStatus === 'loading' && st.devices.length === 0) {
+      return skeletonRowsHTML();
+    }
+    if (st.listStatus === 'error' && st.devices.length === 0) {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>Could not list fastboot devices</strong>' + esc(st.listError || 'Unknown error.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="fastboot-refresh"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    if (st.devices.length === 0) {
+      return '<div class="empty-state empty-state-compact">' +
+        '<div class="empty-art">' + icon('bolt', 24) + '</div>' +
+        '<div class="empty-title">No fastboot device found</div>' +
+        '<p class="empty-text">In U-Boot run <span class="mono">fastboot usb 0</span>, connect USB OTG, and install a WinUSB driver for the fastboot interface if Windows shows it without a driver (e.g. Zadig).</p>' +
+        '<div class="empty-actions"><button type="button" class="btn btn-secondary btn-small" data-action="fastboot-refresh"' + (isBusy() ? ' disabled' : '') + '>' + icon('refresh', 13) + '<span>Refresh</span></button></div>' +
+      '</div>';
+    }
+    const busy = isBusy();
+    let html = '';
+    if (st.listError) {
+      html += '<div class="list-note">' + icon('warning', 14) + '<span>Refresh failed: ' + esc(st.listError) + ' Showing the last known device list.</span></div>';
+    }
+    html += st.devices.map(function (d) {
+      return fastbootDeviceRowHTML(d, d.id === st.selectedId, busy);
+    }).join('');
+    return html;
+  }
+
+  function fastbootExtrasHTML() {
+    const st = state.fastboot;
+    const probe = st.probe;
+    const dev = st.devices.find(function (d) { return d.id === st.selectedId; }) || null;
+    if (!st.selectedId) {
+      return '<div class="detail-empty detail-empty-compact">' + icon('info', 15) + '<span>' +
+        (st.devices.length > 0 ? 'Select a device to read its bootloader version and partitions.' : 'Devices appear here once a board is in fastboot mode.') +
+      '</span></div>';
+    }
+    if (probe.status === 'loading' || probe.status === 'idle') {
+      return '<div class="detail-loading detail-loading-compact"><span class="spinner" aria-hidden="true"></span><span>Reading ' + esc(dev ? fastbootDeviceLabel(dev) : 'fastboot device') + '…</span></div>';
+    }
+    if (probe.status === 'error') {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>Could not read this fastboot device</strong>' + esc(probe.error || 'Unknown error.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="fastboot-retry-probe"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    const data = probe.data;
+    if (!data) return '';
+    const parts = Array.isArray(data.partitions) ? data.partitions : [];
+    const infoBits = [];
+    if (data.protocolVersion) infoBits.push('Protocol ' + data.protocolVersion);
+    if (data.bootloaderVersion) infoBits.push('Bootloader ' + data.bootloaderVersion);
+    if (data.product) infoBits.push('Product ' + data.product);
+    if (data.serial && !(dev && dev.serial === data.serial)) infoBits.push('SN ' + data.serial);
+
+    let html = '<div class="target-strip is-ok">' + icon('checkCircle', 16) +
+      '<div class="target-strip-body">' +
+        '<span class="target-strip-title">Fastboot device ready</span>' +
+        '<span class="target-strip-sub">' + esc(infoBits.join(' · ') || 'Device information read.') + '</span>' +
+      '</div></div>';
+
+    if (parts.length === 0) {
+      html += '<div class="detail-note is-warn">' + icon('warning', 14) + '<span><strong>No partitions reported.</strong> Enter the partition name manually.</span></div>';
+    } else {
+      const busy = isBusy();
+      const picked = st.partition.trim();
+      html += '<div class="chips-block"><span class="field-label">Partitions · click to use</span><div class="partition-chips">' +
+        parts.map(function (part) {
+          const name = String(part.name || '');
+          const size = part.sizeBytes == null ? '—' : formatBytes(part.sizeBytes);
+          const kind = partKind(part.type);
+          const title = name + ' · ' + (part.type || 'partition') + ' · ' + size;
+          return '<button type="button" class="part-chip part-' + kind + (picked === name ? ' is-picked' : '') + '"' +
+            ' data-action="fastboot-partition" data-partition-name="' + esc(name) + '" title="' + esc(title) + '"' + (busy ? ' disabled' : '') + '>' +
+            '<span class="part-name">' + esc(name) + '</span>' +
+            '<span class="part-size">' + esc(size) + '</span>' +
+          '</button>';
+        }).join('') +
+      '</div></div>';
+    }
+    return html;
+  }
+
+  function fastbootTargetHTML() {
+    const st = state.fastboot;
+    const busy = isBusy();
+    const dis = busy ? ' disabled' : '';
+    const loading = st.listStatus === 'loading';
+    return '<div class="target-alt-body">' +
+      '<div class="target-block">' +
+        '<div class="target-block-head">' +
+          '<span class="field-label">Fastboot devices</span>' +
+          '<button type="button" class="btn btn-secondary btn-small" data-action="fastboot-refresh"' + (busy || loading ? ' disabled' : '') + '>' +
+            (loading ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 13)) + '<span>Refresh</span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="fb-device-list" role="radiogroup" aria-label="Fastboot devices">' + fastbootListHTML() + '</div>' +
+        '<div class="target-extras" id="fastbootExtras" aria-live="polite">' + fastbootExtrasHTML() + '</div>' +
+      '</div>' +
+      '<div class="target-block">' +
+        '<label class="field-label" for="fastbootPartitionInput">Partition</label>' +
+        '<input class="text-input mono" id="fastbootPartitionInput" data-fb-field="partition" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="boot, rootfs, gpt, mbr, 0.1" value="' + esc(st.partition) + '"' + dis + '>' +
+        '<p class="field-hint">GPT partition name, MBR name (e.g. mmcsd...), or U-Boot partition syntax like 0.1; gpt/mbr write the partition table.</p>' +
+      '</div>' +
+      '<div class="target-block">' +
+        '<label class="check-row compact-check' + (busy ? ' is-disabled' : '') + '">' +
+          '<input type="checkbox" id="fastbootRebootAfter" data-option="rebootAfter"' + (st.rebootAfter ? ' checked' : '') + (busy ? ' disabled' : '') + '>' +
+          '<span class="checkbox-ui" aria-hidden="true">' + icon('check', 12) + '</span>' +
+          '<span class="check-text"><span class="check-title">Reboot device after flashing</span><span class="check-desc">Runs the fastboot reboot command once the partition is written.</span></span>' +
+        '</label>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // ---- SSH (flash + dump) ----
+
+  function sshExtrasHTML(scope) {
+    const st = sshScopeState(scope);
+    const p = st.probe;
+    const targetText = hostLabel(st.host.trim() || 'host', st.username.trim(), st.port);
+
+    if (p.status === 'testing') {
+      return '<div class="target-strip is-busy" role="status"><span class="spinner" aria-hidden="true"></span>' +
+        '<div class="target-strip-body"><span class="target-strip-title">Testing SSH connection…</span>' +
+        '<span class="target-strip-sub">Connecting to ' + esc(targetText) + '</span></div></div>';
+    }
+    if (p.status === 'error') {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>Connection test failed</strong>' + esc(p.error || 'Could not connect over SSH.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="ssh-test" data-ssh-scope="' + esc(scope) + '"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    if (p.status === 'ready' && p.data) {
+      const d = p.data;
+      const usable = d.deviceExists && d.isBlockDevice;
+      const sizeText = d.deviceSizeBytes != null ? formatBytes(d.deviceSizeBytes) : 'size unknown';
+      const warnings = Array.isArray(d.warnings) ? d.warnings.filter(function (w) { return typeof w === 'string' && w.trim().length > 0; }) : [];
+      const parts = Array.isArray(d.partitions) ? d.partitions : [];
+      let html = '';
+
+      if (usable) {
+        const subBits = ['Block device ' + d.devicePath + ' · ' + sizeText];
+        if (d.hasPartitionTable && num(d.trimmedSizeBytes) > 0) subBits.push('Trimmed ' + formatBytes(d.trimmedSizeBytes));
+        html += '<div class="target-strip is-ok">' + icon('checkCircle', 16) +
+          '<div class="target-strip-body">' +
+            '<span class="target-strip-title">' + esc(d.kernel || ('Connected to ' + targetText)) + '</span>' +
+            '<span class="target-strip-sub">' + esc(subBits.join(' · ')) + '</span>' +
+          '</div></div>';
+        if (parts.length > 0) {
+          html += '<div class="chips-block"><span class="field-label">Partitions</span><div class="partition-chips">' + parts.map(partChipHTML).join('') + '</div></div>';
+        } else if (d.hasPartitionTable) {
+          html += '<div class="detail-note is-warn">' + icon('warning', 14) + '<span><strong>No partitions found.</strong> Trim is unavailable; the full device will be ' + (scope === 'dump' ? 'read.' : 'written.') + '</span></div>';
+        } else {
+          html += '<div class="detail-note is-warn">' + icon('warning', 14) + '<span><strong>No partition table detected.</strong>' + (scope === 'dump' ? ' Trim is unavailable; the full device will be read.' : ' The whole device will be written.') + '</span></div>';
+        }
+      } else {
+        let reason;
+        if (!d.deviceExists) reason = d.devicePath + ' does not exist on ' + targetText + '.';
+        else reason = d.devicePath + ' is not a block device.';
+        html += '<div class="target-strip is-warn">' + icon('warning', 16) +
+          '<div class="target-strip-body">' +
+            '<span class="target-strip-title">Connected, but the device path is not usable</span>' +
+            '<span class="target-strip-sub">' + esc(reason + (d.kernel ? ' · ' + d.kernel : '')) + '</span>' +
+          '</div></div>';
+      }
+
+      if (warnings.length > 0) {
+        html += '<div class="detail-note is-warn">' + icon('warning', 14) + '<span>' + warnings.map(esc).join('<br>') + '</span></div>';
+      }
+      return html;
+    }
+
+    return '<div class="target-strip">' + icon('info', 16) +
+      '<div class="target-strip-body"><span class="target-strip-sub">Connection not tested. Click <strong>Test connection</strong> to verify the host, credentials, and device path.</span></div>' +
+    '</div>';
+  }
+
+  function sshTargetHTML(scope) {
+    const st = sshScopeState(scope);
+    const busy = isBusy();
+    const testing = st.probe.status === 'testing';
+    const dis = busy ? ' disabled' : '';
+    const pwdId = sshPasswordId(scope);
+    const eyeLabel = st.showPassword ? 'Hide password' : 'Show password';
+
+    return '<div class="target-alt-body">' +
+      '<div class="ssh-grid">' +
+        '<div class="ssh-field span-4">' +
+          '<label class="field-label" for="' + esc(scope) + 'SshHost">Host</label>' +
+          '<input class="text-input" id="' + esc(scope) + 'SshHost" data-ssh-scope="' + esc(scope) + '" data-ssh-field="host" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="192.168.1.50 or board.local" value="' + esc(st.host) + '"' + dis + '>' +
+        '</div>' +
+        '<div class="ssh-field span-2">' +
+          '<label class="field-label" for="' + esc(scope) + 'SshPort">Port</label>' +
+          '<input class="text-input" id="' + esc(scope) + 'SshPort" data-ssh-scope="' + esc(scope) + '" data-ssh-field="port" type="text" inputmode="numeric" autocomplete="off" placeholder="22" value="' + esc(st.port) + '"' + dis + '>' +
+        '</div>' +
+        '<div class="ssh-field span-3">' +
+          '<label class="field-label" for="' + esc(scope) + 'SshUser">Username</label>' +
+          '<input class="text-input" id="' + esc(scope) + 'SshUser" data-ssh-scope="' + esc(scope) + '" data-ssh-field="username" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="root" value="' + esc(st.username) + '"' + dis + '>' +
+        '</div>' +
+        '<div class="ssh-field span-3">' +
+          '<label class="field-label" for="' + pwdId + '">Password</label>' +
+          '<div class="password-wrap">' +
+            '<input class="text-input" id="' + pwdId + '" data-ssh-scope="' + esc(scope) + '" data-ssh-field="password" type="' + (st.showPassword ? 'text' : 'password') + '" autocomplete="off" placeholder="empty password for default image" value="' + esc(st.password) + '"' + dis + '>' +
+            '<button type="button" class="password-toggle" data-action="toggle-password" data-ssh-scope="' + esc(scope) + '" aria-label="' + esc(eyeLabel) + '" aria-pressed="' + (st.showPassword ? 'true' : 'false') + '" title="' + esc(eyeLabel) + '"' + dis + '>' + icon(st.showPassword ? 'eyeOff' : 'eye', 16) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ssh-field span-6">' +
+          '<label class="field-label" for="' + esc(scope) + 'SshDevice">Device path</label>' +
+          '<input class="text-input" id="' + esc(scope) + 'SshDevice" data-ssh-scope="' + esc(scope) + '" data-ssh-field="devicePath" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="/dev/mmcblk2" value="' + esc(st.devicePath) + '"' + dis + '>' +
+          '<p class="field-hint">mmcblk2 = eMMC, mmcblk1 = microSD on eDM-SBC-iMX8Mm.</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ssh-test-row">' +
+        '<button type="button" class="btn btn-secondary" data-action="ssh-test" data-ssh-scope="' + esc(scope) + '"' + (busy || testing ? ' disabled' : '') + '>' +
+          (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
+          '<span>' + (testing ? 'Testing…' : 'Test connection') + '</span>' +
+        '</button>' +
+        '<span class="ssh-test-note">Press Enter in any field to test. Any change requires a new test.</span>' +
+      '</div>' +
+      '<div class="target-extras" id="' + sshExtrasId(scope) + '" aria-live="polite">' + sshExtrasHTML(scope) + '</div>' +
+    '</div>';
+  }
+
+  // -------------------------------------------------------------------------
   // Rendering: options and action zones
   // -------------------------------------------------------------------------
 
@@ -1192,94 +2212,226 @@
     '</label>';
   }
 
+  // Whether the current Flash transport can start, with the hint shown under the button.
+  function flashReadiness() {
+    const t = state.flashTransport;
+    const ready = state.image.status === 'ready' && Boolean(state.image.data);
+    const imageError = state.image.status === 'error';
+    if (isBusy()) return { ready: false, hint: 'Operation in progress…' };
+    if (state.image.status === 'probing') return { ready: false, hint: 'Inspecting image…' };
+
+    if (t === 'raw') {
+      const disk = getSelectedDisk();
+      if (imageError && !disk) return { ready: false, hint: 'Choose a readable image and a target disk to continue.' };
+      if (imageError) return { ready: false, hint: 'Choose a readable image to continue.' };
+      if (!ready && !disk) return { ready: false, hint: 'Choose an image and a target disk to continue.' };
+      if (!ready) return { ready: false, hint: 'Choose a source image to continue.' };
+      if (!disk) return { ready: false, hint: 'Select a candidate target disk.' };
+      return { ready: true, hint: 'Nothing is written until you confirm.' };
+    }
+
+    if (t === 'uuu') {
+      const st = state.uuu;
+      const probe = st.probe;
+      if (probe.status === 'checking') return { ready: false, hint: 'Checking for the UUU executable…' };
+      if (probe.status === 'notfound') return { ready: false, hint: 'uuu.exe was not found. Browse to uuu.exe or install NXP mfgtools.' };
+      if (probe.status !== 'ready' || !probe.found) return { ready: false, hint: 'Check the UUU executable to continue.' };
+      if (imageError) return { ready: false, hint: 'Choose a readable image to continue.' };
+      if (!ready) return { ready: false, hint: 'Choose a source image to continue.' };
+      if (!st.bootloaderPath.trim()) return { ready: false, hint: 'Choose the UUU bootloader image.' };
+      return { ready: true, hint: 'Bootloader is written first, then the whole image.' };
+    }
+
+    if (t === 'fastboot') {
+      const st = state.fastboot;
+      if (st.listStatus === 'loading' && st.devices.length === 0) return { ready: false, hint: 'Scanning for fastboot devices…' };
+      if (!st.selectedId) return { ready: false, hint: st.devices.length > 0 ? 'Select a fastboot device.' : 'Connect a board in fastboot mode and refresh.' };
+      if (st.probe.status === 'loading' || st.probe.status === 'idle') return { ready: false, hint: 'Reading device information…' };
+      if (st.probe.status === 'error') return { ready: false, hint: 'Retry the device probe to continue.' };
+      if (imageError) return { ready: false, hint: 'Choose a readable image to continue.' };
+      if (!ready) return { ready: false, hint: 'Choose a source image to continue.' };
+      if (!st.partition.trim()) return { ready: false, hint: 'Enter a partition name or click a partition above.' };
+      return { ready: true, hint: 'Only the chosen partition is written.' };
+    }
+
+    const st = state.sshFlash;
+    const problem = sshConfigProblem(st);
+    if (problem) return { ready: false, hint: problem };
+    if (st.probe.status === 'testing') return { ready: false, hint: 'Testing SSH connection…' };
+    if (st.probe.key !== sshConfigKey(st)) return { ready: false, hint: 'Test the SSH connection to continue.' };
+    if (st.probe.status === 'error') return { ready: false, hint: 'Connection test failed. Fix the fields and test again.' };
+    if (st.probe.status !== 'ready' || !st.probe.data) return { ready: false, hint: 'Test the SSH connection to continue.' };
+    if (!st.probe.data.deviceExists) return { ready: false, hint: 'The device path does not exist on the host.' };
+    if (imageError) return { ready: false, hint: 'Choose a readable image to continue.' };
+    if (!ready) return { ready: false, hint: 'Choose a source image to continue.' };
+    return { ready: true, hint: 'The image is streamed uncompressed over SSH.' };
+  }
+
+  function flashActionLabel(t) {
+    if (t === 'uuu') return 'Flash with UUU';
+    if (t === 'fastboot') return 'Flash partition';
+    if (t === 'ssh') return 'Flash over SSH';
+    return 'Flash image';
+  }
+
   function renderFlashOptions() {
+    const t = state.flashTransport;
     const busy = isBusy();
     const ready = state.image.status === 'ready' && state.image.data;
     const info = ready ? state.image.data : null;
-    const hasBmap = Boolean(info && info.bmapPath);
-    const verifyDisabled = busy || !hasBmap;
 
-    let hint;
-    if (!ready) {
-      hint = '<p class="option-hint">Choose an image to see whether a .bmap sidecar is available.</p>';
-    } else if (!hasBmap) {
-      hint = '<p class="option-hint">No .bmap file found next to this image. Checksum verification is unavailable.</p>';
-    } else if (!state.verifyChecksums) {
-      hint = '<p class="option-hint">Checksum verification is disabled. The image will only be written.</p>';
-    } else if (info.bmapChecksumValid === false) {
-      hint = '<p class="option-hint is-warn">The .bmap checksum is invalid at load time. Verification will report a mismatch after writing.</p>';
-    } else if (info.bmapChecksumValid === true) {
-      hint = '<p class="option-hint is-ok">Mapped ranges and checksums will be verified after writing (' + esc(formatBytes(bmapMappedBytes(info))) + ' mapped).</p>';
+    if (t !== 'raw') {
+      const noteText = t === 'uuu'
+        ? 'UUU writes the whole image sequentially.'
+        : (t === 'fastboot'
+          ? 'Fastboot writes the image data to the chosen partition; .bmap sparse skipping is not used.'
+          : 'The image is streamed uncompressed over SSH; .bmap sparse skipping is not used.');
+      els.flashOptionsBody.innerHTML = '<p class="option-note">' + icon('info', 14) +
+        '<span><strong>.bmap files are only used by the Raw disk transport.</strong> ' + esc(noteText) + '</span></p>';
     } else {
-      hint = '<p class="option-hint">Mapped ranges will be verified after writing (' + esc(formatBytes(bmapMappedBytes(info))) + ' mapped).</p>';
+      const hasBmap = Boolean(info && info.bmapPath);
+      const verifyDisabled = busy || !hasBmap;
+
+      let hint;
+      if (!ready) {
+        hint = '<p class="option-hint">Choose an image to see whether a .bmap sidecar is available.</p>';
+      } else if (!hasBmap) {
+        hint = '<p class="option-hint">No .bmap file found next to this image. Checksum verification is unavailable.</p>';
+      } else if (!state.verifyChecksums) {
+        hint = '<p class="option-hint">Checksum verification is disabled. The image will only be written.</p>';
+      } else if (info.bmapChecksumValid === false) {
+        hint = '<p class="option-hint is-warn">The .bmap checksum is invalid at load time. Verification will report a mismatch after writing.</p>';
+      } else if (info.bmapChecksumValid === true) {
+        hint = '<p class="option-hint is-ok">Mapped ranges and checksums will be verified after writing (' + esc(formatBytes(bmapMappedBytes(info))) + ' mapped).</p>';
+      } else {
+        hint = '<p class="option-hint">Mapped ranges will be verified after writing (' + esc(formatBytes(bmapMappedBytes(info))) + ' mapped).</p>';
+      }
+
+      els.flashOptionsBody.innerHTML = checkRowHTML({
+        id: 'verifyChecksums',
+        option: 'verifyChecksums',
+        title: 'Verify .bmap checksums',
+        description: 'Validate mapped ranges after the image is written.',
+        checked: state.verifyChecksums,
+        disabled: verifyDisabled,
+      }) + hint;
     }
 
-    els.flashOptionsBody.innerHTML = checkRowHTML({
-      id: 'verifyChecksums',
-      option: 'verifyChecksums',
-      title: 'Verify .bmap checksums',
-      description: 'Validate mapped ranges after the image is written.',
-      checked: state.verifyChecksums,
-      disabled: verifyDisabled,
-    }) + hint;
-
-    const disk = getSelectedDisk();
-    const canFlash = Boolean(ready && disk && !busy);
-    let actionHint;
-    if (busy) actionHint = 'Operation in progress…';
-    else if (state.image.status === 'probing') actionHint = 'Inspecting image…';
-    else if (state.image.status === 'error' && !disk) actionHint = 'Choose a readable image and a target disk to continue.';
-    else if (state.image.status === 'error') actionHint = 'Choose a readable image to continue.';
-    else if (!ready && !disk) actionHint = 'Choose an image and a target disk to continue.';
-    else if (!ready) actionHint = 'Choose a source image to continue.';
-    else if (!disk) actionHint = 'Select a candidate target disk.';
-    else actionHint = 'Nothing is written until you confirm.';
-
+    const rd = flashReadiness();
     els.flashActionZone.innerHTML =
-      '<button type="button" class="btn btn-primary btn-lg btn-block" data-action="open-flash-confirm"' + (canFlash ? '' : ' disabled') + '>' +
-        icon('bolt', 17) + '<span>Flash image</span>' +
+      '<button type="button" class="btn btn-primary btn-lg btn-block" data-action="open-flash-confirm"' + (rd.ready ? '' : ' disabled') + '>' +
+        icon('bolt', 17) + '<span>' + esc(flashActionLabel(t)) + '</span>' +
       '</button>' +
-      '<p class="action-hint">' + esc(actionHint) + '</p>';
+      '<p class="action-hint">' + esc(rd.hint) + '</p>';
   }
 
-  function renderDumpOptions() {
-    const busy = isBusy();
+  function dumpReadiness() {
+    const hasOutput = state.outputPath.trim().length > 0;
+    if (isBusy()) return { ready: false, hint: 'Operation in progress…' };
+
+    if (state.dumpTransport === 'ssh') {
+      const st = state.sshDump;
+      const problem = sshConfigProblem(st);
+      if (problem) return { ready: false, hint: problem };
+      if (st.probe.status === 'testing') return { ready: false, hint: 'Testing SSH connection…' };
+      if (st.probe.key !== sshConfigKey(st)) return { ready: false, hint: 'Test the SSH connection to continue.' };
+      if (st.probe.status === 'error') return { ready: false, hint: 'Connection test failed. Fix the fields and test again.' };
+      if (st.probe.status !== 'ready' || !st.probe.data) return { ready: false, hint: 'Test the SSH connection to continue.' };
+      if (!st.probe.data.deviceExists) return { ready: false, hint: 'The device path does not exist on the host.' };
+      if (!hasOutput) return { ready: false, hint: 'Choose an output file to continue.' };
+      return { ready: true, hint: 'The device is only read over SSH.' };
+    }
+
     const disk = getSelectedDisk();
-    const canTrim = trimCapability();
     const inspectPending = Boolean(disk && (
       state.inspect.index !== disk.index ||
       state.inspect.status === 'loading' ||
       state.inspect.status === 'idle'
     ));
-    const trimDisabled = busy || !canTrim;
-    const trimChecked = !trimDisabled && state.trimToPartitions;
+    if (!disk && !hasOutput) return { ready: false, hint: 'Select a source disk and choose an output file.' };
+    if (!disk) return { ready: false, hint: 'Select a source disk to continue.' };
+    if (inspectPending) return { ready: false, hint: 'Reading partition table…' };
+    if (!hasOutput) return { ready: false, hint: 'Choose an output file to continue.' };
+    return { ready: true, hint: 'The source disk is opened read-only.' };
+  }
 
-    let trimHintClass = 'option-hint';
+  function renderDumpOptions() {
+    const busy = isBusy();
+    const sshMode = state.dumpTransport === 'ssh';
+    let trimDisabled;
     let trimHint;
-    if (!disk) {
-      trimHint = 'Select a source disk to inspect its partition table.';
-    } else if (inspectPending) {
-      trimHint = 'Reading partition table…';
-    } else if (state.inspect.status === 'error') {
-      trimHint = 'Partition table unavailable. The full disk will be read.';
-      trimHintClass += ' is-warn';
-    } else if (!getInspectedData()) {
-      trimHint = 'Reading partition table…';
-    } else if (canTrim) {
-      const data = getInspectedData();
-      if (isTrimEffective()) {
-        trimHint = 'Image extent: ' + formatBytes(data.trimmedSizeBytes) + ' of ' + formatBytes(data.fullSizeBytes) + ' (ends after p' + lastPartition(data).index + ').';
-        trimHintClass += ' is-ok';
+    let trimHintClass = 'option-hint';
+
+    if (sshMode) {
+      const st = state.sshDump;
+      const p = st.probe;
+      const data = sshProbeData('dump');
+      const fresh = p.key === sshConfigKey(st);
+      const canTrim = sshDumpCanTrim();
+      trimDisabled = busy || !canTrim;
+
+      if (p.status === 'testing') {
+        trimHint = 'Reading partition table over SSH…';
+      } else if (p.status === 'error') {
+        trimHint = 'Partition table unavailable. The full device will be read.';
+        trimHintClass += ' is-warn';
+      } else if (!data || p.status !== 'ready' || !fresh) {
+        trimHint = 'Test the SSH connection to read the partition table.';
+      } else if (!data.deviceExists || !data.isBlockDevice) {
+        trimHint = 'The device path is not a usable block device.';
+        trimHintClass += ' is-warn';
+      } else if (canTrim) {
+        if (isTrimEffective()) {
+          const last = lastPartition(data);
+          trimHint = 'Image extent: ' + formatBytes(data.trimmedSizeBytes) + ' of ' + formatBytes(data.deviceSizeBytes) + ' (ends after p' + (last ? last.index : '?') + ').';
+          trimHintClass += ' is-ok';
+        } else {
+          trimHint = 'Trim is off. The full device (' + formatBytes(data.deviceSizeBytes) + ') will be read.';
+        }
+      } else if (data.hasPartitionTable) {
+        trimHint = 'Partition table found, but the trimmed size is unavailable. The full device will be read.';
+        trimHintClass += ' is-warn';
       } else {
-        trimHint = 'Trim is off. The full disk (' + formatBytes(data.fullSizeBytes) + ') will be read.';
+        trimHint = 'No partition table detected. The full device will be read.';
+        trimHintClass += ' is-warn';
       }
-    } else if (getInspectedData().hasPartitionTable) {
-      trimHint = 'Partition table found, but no usable partitions. The full disk will be read.';
-      trimHintClass += ' is-warn';
     } else {
-      trimHint = 'No partition table detected. The full disk will be read.';
-      trimHintClass += ' is-warn';
+      const disk = getSelectedDisk();
+      const canTrim = trimCapability();
+      const inspectPending = Boolean(disk && (
+        state.inspect.index !== disk.index ||
+        state.inspect.status === 'loading' ||
+        state.inspect.status === 'idle'
+      ));
+      trimDisabled = busy || !canTrim;
+
+      if (!disk) {
+        trimHint = 'Select a source disk to inspect its partition table.';
+      } else if (inspectPending) {
+        trimHint = 'Reading partition table…';
+      } else if (state.inspect.status === 'error') {
+        trimHint = 'Partition table unavailable. The full disk will be read.';
+        trimHintClass += ' is-warn';
+      } else if (!getInspectedData()) {
+        trimHint = 'Reading partition table…';
+      } else if (canTrim) {
+        const data = getInspectedData();
+        if (isTrimEffective()) {
+          trimHint = 'Image extent: ' + formatBytes(data.trimmedSizeBytes) + ' of ' + formatBytes(data.fullSizeBytes) + ' (ends after p' + lastPartition(data).index + ').';
+          trimHintClass += ' is-ok';
+        } else {
+          trimHint = 'Trim is off. The full disk (' + formatBytes(data.fullSizeBytes) + ') will be read.';
+        }
+      } else if (getInspectedData().hasPartitionTable) {
+        trimHint = 'Partition table found, but no usable partitions. The full disk will be read.';
+        trimHintClass += ' is-warn';
+      } else {
+        trimHint = 'No partition table detected. The full disk will be read.';
+        trimHintClass += ' is-warn';
+      }
     }
+
+    const trimChecked = !trimDisabled && state.trimToPartitions;
 
     els.dumpOptionsBody.innerHTML = checkRowHTML({
       id: 'compressGzip',
@@ -1297,97 +2449,150 @@
       disabled: trimDisabled,
     }) + '<p class="' + trimHintClass + '">' + esc(trimHint) + '</p>';
 
-    const hasOutput = state.outputPath.trim().length > 0;
-    const canDump = Boolean(disk && hasOutput && !inspectPending && !busy);
-    let actionHint;
-    if (busy) actionHint = 'Operation in progress…';
-    else if (!disk && !hasOutput) actionHint = 'Select a source disk and choose an output file.';
-    else if (!disk) actionHint = 'Select a source disk to continue.';
-    else if (inspectPending) actionHint = 'Reading partition table…';
-    else if (!hasOutput) actionHint = 'Choose an output file to continue.';
-    else actionHint = 'The source disk is opened read-only.';
-
+    const rd = dumpReadiness();
     els.dumpActionZone.innerHTML =
-      '<button type="button" class="btn btn-primary btn-lg btn-block" data-action="open-dump-confirm"' + (canDump ? '' : ' disabled') + '>' +
-        icon('drive', 17) + '<span>Dump disk</span>' +
+      '<button type="button" class="btn btn-primary btn-lg btn-block" data-action="open-dump-confirm"' + (rd.ready ? '' : ' disabled') + '>' +
+        icon('drive', 17) + '<span>' + (sshMode ? 'Dump over SSH' : 'Dump disk') + '</span>' +
       '</button>' +
-      '<p class="action-hint">' + esc(actionHint) + '</p>';
+      '<p class="action-hint">' + esc(rd.hint) + '</p>';
   }
 
   // -------------------------------------------------------------------------
   // Rendering: confirmation modal
   // -------------------------------------------------------------------------
 
-  function renderConfirm() {
-    const confirm = state.confirm;
-    if (!confirm) {
-      els.modalRoot.innerHTML = '';
-      return;
-    }
+  function summaryRowHTML(label, value, sub, mono) {
+    return '<div class="summary-row"><span class="summary-label">' + esc(label) + '</span>' +
+      '<span class="summary-value' + (mono ? ' mono' : '') + '">' + esc(value) +
+      (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span></div>';
+  }
 
+  function flashConfirmShell(opts) {
+    return '<div class="modal-card is-danger" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
+      '<div class="modal-accent"></div>' +
+      '<div class="modal-body">' +
+        '<div class="modal-head">' +
+          '<div class="modal-icon">' + icon('warning', 21) + '</div>' +
+          '<div><h2 class="modal-title" id="confirmTitle">' + esc(opts.title) + '</h2><p class="modal-desc" id="confirmDesc">' + esc(opts.desc) + '</p></div>' +
+        '</div>' +
+        '<div class="summary-box">' + opts.rows + '</div>' +
+        (opts.extraNotes || '') +
+        '<div class="destroy-warning">' + icon('alertCircle', 17) + '<div>' + opts.warningText + '</div></div>' +
+        '<label class="confirm-check">' +
+          '<input type="checkbox" id="confirmEraseCheckbox" data-confirm-erase>' +
+          '<span class="checkbox-ui" aria-hidden="true">' + icon('check', 12) + '</span>' +
+          '<span class="confirm-check-text">' + esc(opts.ackText) + '</span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="confirm-cancel" data-autofocus>Cancel</button>' +
+        '<button type="button" class="btn btn-danger" id="confirmActionBtn" data-action="confirm-flash" disabled>' + icon(opts.buttonIcon || 'bolt', 15) + '<span>' + esc(opts.buttonLabel) + '</span></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function rawFlashConfirmHTML() {
     const disk = getSelectedDisk();
-    if (!disk) {
-      state.confirm = null;
-      els.modalRoot.innerHTML = '';
-      return;
+    const info = state.image.status === 'ready' ? state.image.data : null;
+    if (!disk || !info) return '';
+    const verify = Boolean(info.bmapPath && state.verifyChecksums);
+    const serial = String(disk.serial || '').trim();
+    const diskSub = physicalDriveLabel(disk) + ' · ' + formatBytes(disk.sizeBytes) + (serial ? ' · SN ' + serial : '');
+    const imageSub = formatBytes(info.imageSizeBytes) + ' image' + (info.compressed ? ' · gzip' : ' · raw');
+    let rows = summaryRowHTML('Image', imageName(info), imageSub) +
+      summaryRowHTML('Target disk', diskTitle(disk), diskSub);
+    if (info.bmapPath) {
+      let bmapText;
+      if (!verify) bmapText = 'Skipped';
+      else if (info.bmapChecksumValid === false) bmapText = 'Verify checksums (mismatch at load)';
+      else bmapText = 'Verify checksums (' + formatBytes(bmapMappedBytes(info)) + ' mapped)';
+      rows += summaryRowHTML('BMAP', bmapText);
     }
+    return flashConfirmShell({
+      title: 'Confirm flash',
+      desc: 'Check the details below. Writing an image replaces the entire contents of the target disk.',
+      rows: rows,
+      warningText: '<strong>All data on this disk will be permanently erased.</strong> Partitions, files, and bootloaders on ' + esc(physicalDriveLabel(disk)) + ' will be replaced. This cannot be undone.',
+      ackText: 'I understand all data on this disk will be erased',
+      buttonLabel: 'Flash disk',
+    });
+  }
 
-    if (confirm.kind === 'flash') {
-      const info = state.image.status === 'ready' ? state.image.data : null;
-      if (!info) {
-        state.confirm = null;
-        els.modalRoot.innerHTML = '';
-        return;
-      }
-      const verify = Boolean(info.bmapPath && state.verifyChecksums);
-      const serial = String(disk.serial || '').trim();
-      const diskSub = physicalDriveLabel(disk) + ' · ' + formatBytes(disk.sizeBytes) + (serial ? ' · SN ' + serial : '');
-      const imageSub = formatBytes(info.imageSizeBytes) + ' image' + (info.compressed ? ' · gzip' : ' · raw');
-      let bmapRow = '';
-      if (info.bmapPath) {
-        let bmapText;
-        if (!verify) bmapText = 'Skipped';
-        else if (info.bmapChecksumValid === false) bmapText = 'Verify checksums (mismatch at load)';
-        else bmapText = 'Verify checksums (' + formatBytes(bmapMappedBytes(info)) + ' mapped)';
-        bmapRow = '<div class="summary-row"><span class="summary-label">BMAP</span><span class="summary-value">' + esc(bmapText) + '</span></div>';
-      }
+  function uuuFlashConfirmHTML() {
+    const info = state.image.status === 'ready' ? state.image.data : null;
+    const st = state.uuu;
+    if (!info || st.probe.status !== 'ready' || !st.probe.found || !st.bootloaderPath.trim()) return '';
+    const targetShort = uuuTargetShort(st.target);
+    const execPath = st.executablePath.trim() || st.probe.path || 'uuu.exe';
+    const imageSub = formatBytes(info.imageSizeBytes) + ' image' + (info.compressed ? ' · gzip' : ' · raw');
+    const rows = summaryRowHTML('Image', imageName(info), imageSub) +
+      summaryRowHTML('Bootloader', basename(st.bootloaderPath), st.bootloaderPath) +
+      summaryRowHTML('Target', uuuTargetName(st.target), 'USB serial download (SDP)') +
+      summaryRowHTML('UUU', execPath, st.probe.version ? 'Version ' + st.probe.version : '');
+    return flashConfirmShell({
+      title: 'Confirm UUU flash',
+      desc: 'UUU writes the bootloader and then the whole image to the target over USB serial download.',
+      rows: rows,
+      warningText: '<strong>All data on the target ' + esc(targetShort) + ' will be permanently erased.</strong> Partitions, files, and bootloaders will be replaced. This cannot be undone.',
+      ackText: 'I understand all data on the target will be erased',
+      buttonLabel: 'Flash with UUU',
+    });
+  }
 
-      els.modalRoot.innerHTML =
-        '<div class="modal-card is-danger" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
-          '<div class="modal-accent"></div>' +
-          '<div class="modal-body">' +
-            '<div class="modal-head">' +
-              '<div class="modal-icon">' + icon('warning', 21) + '</div>' +
-              '<div><h2 class="modal-title" id="confirmTitle">Confirm flash</h2><p class="modal-desc" id="confirmDesc">Check the details below. Writing an image replaces the entire contents of the target disk.</p></div>' +
-            '</div>' +
-            '<div class="summary-box">' +
-              '<div class="summary-row"><span class="summary-label">Image</span><span class="summary-value">' + esc(imageName(info)) + '<span class="sub">' + esc(imageSub) + '</span></span></div>' +
-              '<div class="summary-row"><span class="summary-label">Target disk</span><span class="summary-value">' + esc(diskTitle(disk)) + '<span class="sub">' + esc(diskSub) + '</span></span></div>' +
-              bmapRow +
-            '</div>' +
-            '<div class="destroy-warning">' + icon('alertCircle', 17) +
-              '<div><strong>All data on this disk will be permanently erased.</strong> Partitions, files, and bootloaders on ' + esc(physicalDriveLabel(disk)) + ' will be replaced. This cannot be undone.</div>' +
-            '</div>' +
-            '<label class="confirm-check">' +
-              '<input type="checkbox" id="confirmEraseCheckbox" data-confirm-erase>' +
-              '<span class="checkbox-ui" aria-hidden="true">' + icon('check', 12) + '</span>' +
-              '<span class="confirm-check-text">I understand all data on this disk will be erased</span>' +
-            '</label>' +
-          '</div>' +
-          '<div class="modal-actions">' +
-            '<button type="button" class="btn btn-secondary" data-action="confirm-cancel" data-autofocus>Cancel</button>' +
-            '<button type="button" class="btn btn-danger" id="confirmActionBtn" data-action="confirm-flash" disabled>' + icon('bolt', 15) + '<span>Flash disk</span></button>' +
-          '</div>' +
-        '</div>';
-      return;
-    }
+  function fastbootFlashConfirmHTML() {
+    const info = state.image.status === 'ready' ? state.image.data : null;
+    const st = state.fastboot;
+    if (!info || !st.selectedId || st.probe.status !== 'ready' || !st.partition.trim()) return '';
+    const dev = st.devices.find(function (d) { return d.id === st.selectedId; }) || null;
+    const label = dev ? fastbootDeviceLabel(dev) : 'Fastboot device';
+    const vidPid = dev ? fastbootVidPid(dev) : '';
+    const serial = dev && dev.serial ? ' · SN ' + dev.serial : '';
+    const partition = st.partition.trim();
+    const imageSub = formatBytes(info.imageSizeBytes) + ' image' + (info.compressed ? ' · gzip' : ' · raw') + ' · sent uncompressed';
+    const rows = summaryRowHTML('Image', imageName(info), imageSub) +
+      summaryRowHTML('Device', label, (vidPid + serial) || st.selectedId) +
+      summaryRowHTML('Partition', partition, 'Image data only — no .bmap sparse skipping') +
+      summaryRowHTML('Reboot', st.rebootAfter ? 'After flashing' : 'Not requested');
+    return flashConfirmShell({
+      title: 'Confirm fastboot flash',
+      desc: 'Fastboot writes the image data directly to one partition on the selected USB device.',
+      rows: rows,
+      warningText: '<strong>All data in partition ' + esc(partition) + ' on ' + esc(label) + ' will be permanently overwritten.</strong> This cannot be undone.',
+      ackText: 'I understand partition ' + partition + ' will be overwritten',
+      buttonLabel: 'Flash partition',
+    });
+  }
 
+  function sshFlashConfirmHTML() {
+    const info = state.image.status === 'ready' ? state.image.data : null;
+    const st = state.sshFlash;
+    const data = sshProbeData('flash');
+    if (!info || sshConfigProblem(st) || st.probe.status !== 'ready' || !data || !data.deviceExists) return '';
+    const target = hostLabel(st.host, st.username, st.port);
+    const devicePath = st.devicePath.trim();
+    const imageSub = formatBytes(info.imageSizeBytes) + ' image' + (info.compressed ? ' · gzip' : ' · raw') + ' · streamed uncompressed';
+    const rows = summaryRowHTML('Image', imageName(info), imageSub) +
+      summaryRowHTML('Target', target, devicePath) +
+      summaryRowHTML('Verification', 'Not available', 'Checksums and .bmap are not verified over SSH');
+    const extra = !st.password
+      ? '<div class="dump-note is-warn">' + icon('warning', 17) + '<div><strong>Empty password.</strong> The SSH connection to ' + esc(target) + ' will be attempted with an empty password, as used by default Yocto images.</div></div>'
+      : '';
+    return flashConfirmShell({
+      title: 'Confirm SSH flash',
+      desc: 'The image is streamed uncompressed over SSH and written directly to the block device on the board.',
+      rows: rows,
+      extraNotes: extra,
+      warningText: '<strong>The image is written to ' + esc(devicePath) + ' on ' + esc(target) + '.</strong> All data on that device will be permanently overwritten. This cannot be undone.',
+      ackText: 'I understand data on ' + devicePath + ' will be overwritten',
+      buttonLabel: 'Flash over SSH',
+      buttonIcon: 'terminal',
+    });
+  }
+
+  function rawDumpConfirmHTML() {
+    const disk = getSelectedDisk();
     const output = state.outputPath.trim();
-    if (!output) {
-      state.confirm = null;
-      els.modalRoot.innerHTML = '';
-      return;
-    }
+    if (!disk || !output) return '';
     const data = getInspectedData();
     const trim = isTrimEffective();
     const last = lastPartition(data);
@@ -1396,39 +2601,137 @@
     const serial = String(disk.serial || '').trim();
     const diskSub = physicalDriveLabel(disk) + ' · ' + formatBytes(disk.sizeBytes) + (serial ? ' · SN ' + serial : '');
     const extentRow = trim && data
-      ? '<div class="summary-row"><span class="summary-label">Image extent</span><span class="summary-value">' + esc(formatBytes(data.trimmedSizeBytes)) + '<span class="sub">Stops at the end of partition p' + esc(last ? last.index : '?') + '</span></span></div>'
-      : '<div class="summary-row"><span class="summary-label">Image extent</span><span class="summary-value">' + esc(formatBytes(disk.sizeBytes)) + '<span class="sub">Full disk</span></span></div>';
+      ? summaryRowHTML('Image extent', formatBytes(data.trimmedSizeBytes), 'Stops at the end of partition p' + (last ? last.index : '?'))
+      : summaryRowHTML('Image extent', formatBytes(disk.sizeBytes), 'Full disk');
 
-    els.modalRoot.innerHTML =
-      '<div class="modal-card is-dump" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
-        '<div class="modal-accent"></div>' +
-        '<div class="modal-body">' +
-          '<div class="modal-head">' +
-            '<div class="modal-icon">' + icon('drive', 21) + '</div>' +
-            '<div><h2 class="modal-title" id="confirmTitle">Confirm dump</h2><p class="modal-desc" id="confirmDesc">The disk will be read from start to finish and saved as an image file.</p></div>' +
-          '</div>' +
-          '<div class="summary-box">' +
-            '<div class="summary-row"><span class="summary-label">Source disk</span><span class="summary-value">' + esc(diskTitle(disk)) + '<span class="sub">' + esc(diskSub) + '</span></span></div>' +
-            '<div class="summary-row"><span class="summary-label">Output file</span><span class="summary-value mono">' + esc(output) + '<span class="sub">' + esc(formatNote) + '</span></span></div>' +
-            extentRow +
-          '</div>' +
-          '<div class="dump-note is-safe">' + icon('shield', 17) + '<div><strong>Read-only operation.</strong> Nothing is written to the source disk.</div></div>' +
-          '<div class="dump-note">' + icon('info', 17) + '<div>Windows may briefly lock or dismount volumes on <strong>' + esc(physicalDriveLabel(disk)) + '</strong> while the disk is being read. Close any open files on the disk before continuing.</div></div>' +
+    return '<div class="modal-card is-dump" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
+      '<div class="modal-accent"></div>' +
+      '<div class="modal-body">' +
+        '<div class="modal-head">' +
+          '<div class="modal-icon">' + icon('drive', 21) + '</div>' +
+          '<div><h2 class="modal-title" id="confirmTitle">Confirm dump</h2><p class="modal-desc" id="confirmDesc">The disk will be read from start to finish and saved as an image file.</p></div>' +
         '</div>' +
-        '<div class="modal-actions">' +
-          '<button type="button" class="btn btn-secondary" data-action="confirm-cancel" data-autofocus>Cancel</button>' +
-          '<button type="button" class="btn btn-primary" data-action="confirm-dump">' + icon('drive', 15) + '<span>Dump disk</span></button>' +
+        '<div class="summary-box">' +
+          summaryRowHTML('Source disk', diskTitle(disk), diskSub) +
+          summaryRowHTML('Output file', output, formatNote, true) +
+          extentRow +
         '</div>' +
-      '</div>';
+        '<div class="dump-note is-safe">' + icon('shield', 17) + '<div><strong>Read-only operation.</strong> Nothing is written to the source disk.</div></div>' +
+        '<div class="dump-note">' + icon('info', 17) + '<div>Windows may briefly lock or dismount volumes on <strong>' + esc(physicalDriveLabel(disk)) + '</strong> while the disk is being read. Close any open files on the disk before continuing.</div></div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="confirm-cancel" data-autofocus>Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="confirm-dump">' + icon('drive', 15) + '<span>Dump disk</span></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function sshDumpConfirmHTML() {
+    const st = state.sshDump;
+    const output = state.outputPath.trim();
+    const d = sshProbeData('dump');
+    if (!output || sshConfigProblem(st) || st.probe.status !== 'ready' || !d || !d.deviceExists) return '';
+    const target = hostLabel(st.host, st.username, st.port);
+    const full = d.deviceSizeBytes != null ? formatBytes(d.deviceSizeBytes) : 'Unknown size';
+    const trim = isTrimEffective();
+    const canTrim = sshDumpCanTrim();
+    const last = lastPartition(d);
+    const formatNote = (state.compressGzip ? 'GZIP compressed' : 'Raw image') +
+      (trim ? ' · trimmed to p' + (last ? last.index : '?') : ' · full device');
+    const extentRow = trim
+      ? summaryRowHTML('Image extent', formatBytes(d.trimmedSizeBytes), 'Stops at the end of partition p' + (last ? last.index : '?') + ' · full device ' + full)
+      : summaryRowHTML('Image extent', full, canTrim ? 'Full device · trim is off' : 'Full device');
+    const rows = summaryRowHTML('Source device', target, d.devicePath + (d.kernel ? ' · ' + d.kernel : '')) +
+      summaryRowHTML('Output file', output, formatNote, true) +
+      extentRow;
+
+    return '<div class="modal-card is-dump" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
+      '<div class="modal-accent"></div>' +
+      '<div class="modal-body">' +
+        '<div class="modal-head">' +
+          '<div class="modal-icon">' + icon('terminal', 21) + '</div>' +
+          '<div><h2 class="modal-title" id="confirmTitle">Confirm SSH dump</h2><p class="modal-desc" id="confirmDesc">The block device is read over SSH from the start to the chosen extent and saved as an image file.</p></div>' +
+        '</div>' +
+        '<div class="summary-box">' + rows + '</div>' +
+        '<div class="dump-note is-safe">' + icon('shield', 17) + '<div><strong>Read-only operation.</strong> Nothing is written to ' + esc(d.devicePath) + '.</div></div>' +
+        '<div class="dump-note">' + icon('info', 17) + '<div>Dump speed depends on the network link to <strong>' + esc(target) + '</strong>. Keep the board powered and connected until the dump finishes.</div></div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="confirm-cancel" data-autofocus>Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="confirm-dump">' + icon('drive', 15) + '<span>Dump over SSH</span></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderConfirm() {
+    const confirm = state.confirm;
+    if (!confirm) {
+      els.modalRoot.innerHTML = '';
+      return;
+    }
+    let html = '';
+    if (confirm.kind === 'flash') {
+      const t = state.flashTransport;
+      if (t === 'raw') html = rawFlashConfirmHTML();
+      else if (t === 'uuu') html = uuuFlashConfirmHTML();
+      else if (t === 'fastboot') html = fastbootFlashConfirmHTML();
+      else html = sshFlashConfirmHTML();
+    } else if (confirm.kind === 'dump') {
+      html = state.dumpTransport === 'ssh' ? sshDumpConfirmHTML() : rawDumpConfirmHTML();
+    }
+    if (!html) {
+      state.confirm = null;
+      els.modalRoot.innerHTML = '';
+      return;
+    }
+    els.modalRoot.innerHTML = html;
   }
 
   // -------------------------------------------------------------------------
   // Rendering: operation overlay
   // -------------------------------------------------------------------------
 
+  function progressMetricText(p) {
+    if (!(p.total > 0)) return '—';
+    return formatBytes(p.done) + ' / ' + formatBytes(p.total);
+  }
+
   function opContextHTML(kind, context) {
     if (!context) return '';
+    const t = context.transport || 'raw';
+
     if (kind === 'flash') {
+      if (t === 'uuu') {
+        return '<div class="op-context">' +
+          icon('usb', 13) +
+          '<span class="op-context-item">UUU · ' + esc(uuuTargetShort(context.target)) + '</span>' +
+          icon('arrowRight', 13) +
+          icon('chip', 13) +
+          '<span class="op-context-item mono" title="' + esc(context.bootloaderPath) + '">' + esc(basename(context.bootloaderPath) || 'bootloader') + '</span>' +
+          icon('arrowRight', 13) +
+          icon('image', 13) +
+          '<span class="op-context-item mono" title="' + esc(context.imagePath) + '">' + esc(basename(context.imagePath) || 'image') + '</span>' +
+        '</div>';
+      }
+      if (t === 'fastboot') {
+        return '<div class="op-context">' +
+          icon('bolt', 13) +
+          '<span class="op-context-item" title="' + esc(context.deviceLabel) + '">Fastboot · ' + esc(context.deviceLabel) + '</span>' +
+          icon('arrowRight', 13) +
+          '<span class="op-context-item">partition <span class="mono">' + esc(context.partition) + '</span></span>' +
+        '</div>';
+      }
+      if (t === 'ssh') {
+        return '<div class="op-context">' +
+          icon('image', 13) +
+          '<span class="op-context-item mono" title="' + esc(context.imagePath) + '">' + esc(basename(context.imagePath) || 'image') + '</span>' +
+          icon('arrowRight', 13) +
+          icon('terminal', 13) +
+          '<span class="op-context-item" title="' + esc(context.devicePath) + '">' +
+            esc(hostLabel(context.host, context.username, context.port)) + ' · <span class="mono">' + esc(context.devicePath) + '</span>' +
+          '</span>' +
+        '</div>';
+      }
       return '<div class="op-context">' +
         icon('image', 13) +
         '<span class="op-context-item mono" title="' + esc(context.image.path) + '">' + esc(imageName(context.image)) + '</span>' +
@@ -1437,6 +2740,19 @@
         '<span class="op-context-item" title="' + esc(diskTitle(context.disk)) + '">' + esc(diskTitle(context.disk)) + ' · ' + esc(physicalDriveLabel(context.disk)) + '</span>' +
       '</div>';
     }
+
+    if (t === 'ssh') {
+      return '<div class="op-context">' +
+        icon('terminal', 13) +
+        '<span class="op-context-item" title="' + esc(context.devicePath) + '">' +
+          esc(hostLabel(context.host, context.username, context.port)) + ' · <span class="mono">' + esc(context.devicePath) + '</span>' +
+        '</span>' +
+        icon('arrowRight', 13) +
+        icon('image', 13) +
+        '<span class="op-context-item mono" title="' + esc(context.request.outputPath) + '">' + esc(basename(context.request.outputPath)) + '</span>' +
+      '</div>';
+    }
+
     return '<div class="op-context">' +
       icon('drive', 13) +
       '<span class="op-context-item" title="' + esc(diskTitle(context.disk)) + '">' + esc(diskTitle(context.disk)) + ' · ' + esc(physicalDriveLabel(context.disk)) + '</span>' +
@@ -1480,7 +2796,7 @@
           '<div class="progress-fill" id="opBarFill" style="width:' + p.percent.toFixed(1) + '%"></div>' +
         '</div>' +
         '<div class="op-metrics">' +
-          '<div class="op-metric"><span class="op-metric-label" id="opDoneLabel">' + doneLabel + '</span><strong id="opDone">' + esc(formatBytes(p.done)) + ' / ' + esc(formatBytes(p.total)) + '</strong></div>' +
+          '<div class="op-metric"><span class="op-metric-label" id="opDoneLabel">' + doneLabel + '</span><strong id="opDone">' + esc(progressMetricText(p)) + '</strong></div>' +
           '<div class="op-metric"><span class="op-metric-label">Elapsed</span><strong id="opElapsed">00:00</strong></div>' +
           '<div class="op-metric"><span class="op-metric-label">Remaining</span><strong id="opEta">—</strong></div>' +
         '</div>' +
@@ -1508,11 +2824,13 @@
   function doneOperationHTML(o) {
     const res = o.result && typeof o.result === 'object' ? o.result : {};
     const isFlash = o.kind === 'flash';
+    const t = (o.context && o.context.transport) || 'raw';
     const image = o.context && o.context.image ? o.context.image : null;
     const request = o.context && o.context.request ? o.context.request : {};
-    const hasBmap = Boolean(isFlash && image && image.bmapPath);
-    const didVerify = Boolean(isFlash && hasBmap && request.verifyChecksums);
-    const checksumMismatch = Boolean(isFlash && didVerify && res.checksumOk === false);
+    const isRawFlash = isFlash && t === 'raw';
+    const hasBmap = Boolean(isRawFlash && image && image.bmapPath);
+    const didVerify = Boolean(isRawFlash && hasBmap && request.verifyChecksums);
+    const checksumMismatch = Boolean(didVerify && res.checksumOk === false);
     const warnings = Array.isArray(res.warnings)
       ? res.warnings.filter(function (w) { return typeof w === 'string' && w.trim().length > 0; })
       : [];
@@ -1534,7 +2852,13 @@
       } else if (warnings.length > 0) {
         bannerClass = ' is-warn';
         bannerIcon = 'warning';
-        bannerText = '<strong>Flash completed with warnings.</strong> Review the details below before using the disk.';
+        bannerText = '<strong>Flash completed with warnings.</strong> Review the details below before using the device.';
+      } else if (t === 'uuu') {
+        bannerText = '<strong>Flash complete.</strong> UUU wrote the bootloader and the image to the target.';
+      } else if (t === 'fastboot') {
+        bannerText = '<strong>Flash complete.</strong> The image was sent to partition ' + esc(String(res.partition || (o.context && o.context.partition) || '')) + '.';
+      } else if (t === 'ssh') {
+        bannerText = '<strong>Flash complete.</strong> The image was streamed to the device over SSH.';
       } else {
         bannerText = '<strong>Flash complete.</strong> The image was written successfully.' + (didVerify ? ' Checksums match.' : '');
       }
@@ -1542,24 +2866,48 @@
       bannerClass = ' is-warn';
       bannerIcon = 'warning';
       bannerText = '<strong>Dump completed with warnings.</strong> Review the details below before using the image.';
+    } else if (t === 'ssh') {
+      bannerText = '<strong>Dump complete.</strong> The image file is ready to flash to another device.';
     } else {
       bannerText = '<strong>Dump complete.</strong> The image file is ready to flash to another disk.';
     }
 
     let items = '';
     if (isFlash) {
-      items += resultItemHTML('Bytes written', esc(formatBytes(res.bytesWritten)));
-      if (didVerify) {
-        items += resultItemHTML(
-          'Checksum verification',
-          stateLabelHTML(res.checksumOk === false ? 'Mismatch' : 'Passed', res.checksumOk === false ? 'bad' : 'ok'),
-          'Ranges verified: ' + formatCount(res.rangesVerified)
-        );
-        items += resultItemHTML('Data verified', esc(formatBytes(res.bytesVerified)));
-      } else if (hasBmap) {
-        items += resultItemHTML('Checksum verification', stateLabelHTML('Skipped', 'skip'), 'Verification was turned off');
+      if (isRawFlash) {
+        items += resultItemHTML('Bytes written', esc(formatBytes(res.bytesWritten)));
+        if (didVerify) {
+          items += resultItemHTML(
+            'Checksum verification',
+            stateLabelHTML(res.checksumOk === false ? 'Mismatch' : 'Passed', res.checksumOk === false ? 'bad' : 'ok'),
+            'Ranges verified: ' + formatCount(res.rangesVerified)
+          );
+          items += resultItemHTML('Data verified', esc(formatBytes(res.bytesVerified)));
+        } else if (hasBmap) {
+          items += resultItemHTML('Checksum verification', stateLabelHTML('Skipped', 'skip'), 'Verification was turned off');
+        }
+        items += resultItemHTML('Elapsed time', esc(formatDuration(res.elapsedMs)), '', { wide: Boolean(hasBmap && !didVerify) });
+      } else if (t === 'fastboot') {
+        const ctx = o.context || {};
+        const rebootText = ctx.rebootAfter ? (res.rebooted ? 'Yes' : 'No') : 'Not requested';
+        const rebootSub = ctx.rebootAfter
+          ? (res.rebooted ? 'Device restarted after flashing' : 'Reboot command did not complete')
+          : 'Reboot was not requested';
+        items += resultItemHTML('Bytes sent', esc(formatBytes(res.bytesWritten)));
+        items += resultItemHTML('Partition', esc(String(res.partition || ctx.partition || '')));
+        items += resultItemHTML('Rebooted', esc(rebootText), rebootSub);
+        items += resultItemHTML('Elapsed time', esc(formatDuration(res.elapsedMs)));
+      } else if (t === 'uuu') {
+        const ctx = o.context || {};
+        items += resultItemHTML('Target', esc(uuuTargetName(res.target || ctx.target)));
+        items += resultItemHTML('Bootloader', esc(String(res.bootloaderName || basename(ctx.bootloaderPath) || 'bootloader')));
+        items += resultItemHTML('Image', esc(String(res.imageName || basename(ctx.imagePath) || 'image')));
+        items += resultItemHTML('Elapsed time', esc(formatDuration(res.elapsedMs)));
+      } else {
+        // SSH flash: no checksum or bmap verification rows.
+        items += resultItemHTML('Bytes written', esc(formatBytes(res.bytesWritten)));
+        items += resultItemHTML('Elapsed time', esc(formatDuration(res.elapsedMs)), '', { wide: true });
       }
-      items += resultItemHTML('Elapsed time', esc(formatDuration(res.elapsedMs)), '', { wide: Boolean(hasBmap && !didVerify) });
     } else {
       items += resultItemHTML('Bytes written', esc(formatBytes(res.bytesWritten)));
       if (request.compressGzip) {
@@ -1577,6 +2925,16 @@
       '</div>';
     }
 
+    let logHTML = '';
+    if (isFlash && t === 'uuu') {
+      const tail = Array.isArray(res.logTail)
+        ? res.logTail.filter(function (line) { return typeof line === 'string'; })
+        : [];
+      if (tail.length > 0) {
+        logHTML = '<details class="uuu-log"><summary>UUU log (tail)</summary><pre>' + esc(tail.join('\n')) + '</pre></details>';
+      }
+    }
+
     const againButton = isFlash
       ? '<button type="button" class="btn btn-secondary" data-action="operation-again">Flash another</button>'
       : '';
@@ -1592,6 +2950,7 @@
       '<div class="result-banner' + bannerClass + '" id="opSummary">' + icon(bannerIcon, 17) + '<div>' + bannerText + '</div></div>' +
       '<div class="result-grid">' + items + '</div>' +
       warningHTML +
+      logHTML +
       '<div class="op-actions is-end">' + againButton +
         '<button type="button" class="btn btn-primary op-primary" data-action="operation-done" data-autofocus>Done</button>' +
       '</div>' +
@@ -1601,13 +2960,21 @@
   function errorOperationHTML(o) {
     const cancelled = o.status === 'cancelled';
     const isFlash = o.kind === 'flash';
+    const t = (o.context && o.context.transport) || 'raw';
     const tone = cancelled ? 'warn' : 'danger';
     const label = isFlash ? 'Flash image' : 'Dump disk';
     const title = cancelled ? 'Operation cancelled' : (isFlash ? 'Flash failed' : 'Dump failed');
     const phaseText = cancelled ? 'Cancelled' : 'Failed';
-    const errorTitle = cancelled
-      ? 'The operation was stopped before it finished.'
-      : (isFlash ? 'The image could not be written.' : 'The disk could not be dumped.');
+    let errorTitle;
+    if (cancelled) errorTitle = 'The operation was stopped before it finished.';
+    else if (isFlash) {
+      if (t === 'uuu') errorTitle = 'UUU could not write the bootloader and image.';
+      else if (t === 'fastboot') errorTitle = 'The image could not be sent to the partition.';
+      else if (t === 'ssh') errorTitle = 'The image could not be written over SSH.';
+      else errorTitle = 'The image could not be written.';
+    } else {
+      errorTitle = t === 'ssh' ? 'The device could not be read over SSH.' : 'The disk could not be dumped.';
+    }
     const message = o.error || 'Unknown error.';
     const dismissAuto = cancelled ? ' data-autofocus' : '';
     const retryAuto = cancelled ? '' : ' data-autofocus';
@@ -1729,9 +3096,9 @@
   function openConfirm(kind) {
     if (isBusy()) return;
     if (kind === 'flash') {
-      if (state.image.status !== 'ready' || !state.image.data || !getSelectedDisk()) return;
+      if (!flashReadiness().ready) return;
     } else if (kind === 'dump') {
-      if (!getSelectedDisk() || !state.outputPath.trim()) return;
+      if (!dumpReadiness().ready) return;
     } else {
       return;
     }
@@ -2069,6 +3436,410 @@
   }
 
   // -------------------------------------------------------------------------
+  // Transport switching and per-transport actions
+  // -------------------------------------------------------------------------
+
+  function setFlashTransport(id) {
+    if (isBusy()) return;
+    if (id !== 'raw' && id !== 'uuu' && id !== 'fastboot' && id !== 'ssh') return;
+    if (state.flashTransport === id) return;
+    state.flashTransport = id;
+    renderAll();
+    focusTransportOption('flash', id);
+    if (id === 'uuu' && !state.uuu.autoProbed) {
+      state.uuu.autoProbed = true;
+      runUuuProbe();
+    } else if (id === 'fastboot' && state.fastboot.listStatus === 'idle') {
+      loadFastbootDevices();
+    }
+  }
+
+  function setDumpTransport(id) {
+    if (isBusy()) return;
+    if (id !== 'raw' && id !== 'ssh') return;
+    if (state.dumpTransport === id) return;
+    state.dumpTransport = id;
+    syncDefaultOutput();
+    renderAll();
+    focusTransportOption('dump', id);
+  }
+
+  // ---- UUU ----
+
+  function updateUuuExtras() {
+    const el = document.getElementById('uuuExtras');
+    if (el) el.innerHTML = uuuProbeStripHTML();
+    const btn = document.querySelector('button[data-action="uuu-check-exec"]');
+    if (btn) {
+      const checking = state.uuu.probe.status === 'checking';
+      btn.disabled = isBusy() || checking;
+      btn.innerHTML = (checking ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 14)) + '<span>Check</span>';
+    }
+  }
+
+  async function runUuuProbe() {
+    if (isBusy()) return;
+    const st = state.uuu;
+    if (st.probe.status === 'checking') return;
+    const execPath = st.executablePath.trim();
+    const forPath = execPath || null;
+    if (st.probe.status === 'ready' && st.probe.found && st.probe.forPath === forPath) return;
+    const token = ++st.probeToken;
+    st.probe = { status: 'checking', found: false, path: null, version: null, message: '', error: null, forPath: forPath };
+    updateUuuExtras();
+    renderDerived();
+
+    try {
+      const raw = await api.probeUuu(forPath);
+      if (token !== st.probeToken) return;
+      const src = raw && typeof raw === 'object' ? raw : {};
+      const found = Boolean(src.found);
+      st.probe = {
+        status: found ? 'ready' : 'notfound',
+        found: found,
+        path: src.path ? String(src.path) : null,
+        version: src.version ? String(src.version) : null,
+        message: String(src.message || (found ? '' : UUU_NOT_FOUND_MESSAGE)),
+        error: null,
+        forPath: forPath,
+      };
+      if (found && src.path) rememberUuuPath(src.path);
+      if (!found) addToast('info', 'UUU executable not found. Download NXP mfgtools and select uuu.exe.');
+    } catch (err) {
+      if (token !== st.probeToken) return;
+      st.probe = {
+        status: 'error',
+        found: false,
+        path: null,
+        version: null,
+        message: '',
+        error: errMessage(err) || 'Could not check the UUU executable.',
+        forPath: forPath,
+      };
+      addToast('error', 'Could not check the UUU executable: ' + st.probe.error);
+    }
+    if (state.flashTransport === 'uuu') {
+      updateUuuExtras();
+      renderDerived();
+      revealElement(document.getElementById('uuuExtras'));
+    }
+  }
+
+  function handleUuuExecInput(target) {
+    if (isBusy()) return;
+    const st = state.uuu;
+    st.executablePath = target.value;
+    const key = target.value.trim() || null;
+    if (st.probe.forPath !== key) {
+      st.probeToken += 1;
+      st.probe = { status: 'idle', found: false, path: null, version: null, message: '', error: null, forPath: key };
+    }
+    updateUuuExtras();
+    renderDerived();
+  }
+
+  async function chooseUuuExecutable() {
+    if (isBusy() || state.uuu.pickingExec) return;
+    state.uuu.pickingExec = true;
+    try {
+      const picked = await api.pickExecutableFile();
+      if (typeof picked === 'string' && picked) {
+        state.uuu.executablePath = picked;
+        state.uuu.probeToken += 1;
+        state.uuu.probe = { status: 'idle', found: false, path: null, version: null, message: '', error: null, forPath: picked.trim() || null };
+        renderFlashTarget();
+        if (state.flashTransport === 'uuu') renderDerived();
+        runUuuProbe();
+      }
+    } catch (err) {
+      addToast('error', 'Could not open the executable picker: ' + (errMessage(err) || 'unknown error'));
+    } finally {
+      state.uuu.pickingExec = false;
+    }
+  }
+
+  async function chooseBootloader() {
+    if (isBusy() || state.uuu.pickingBootloader) return;
+    state.uuu.pickingBootloader = true;
+    try {
+      const picked = await api.pickBootloaderFile();
+      if (typeof picked === 'string' && picked) {
+        state.uuu.bootloaderPath = picked;
+        renderFlashTarget();
+        if (state.flashTransport === 'uuu') {
+          renderDerived();
+          revealElement(document.querySelector('#flashTargetAlt .file-pick'));
+        }
+        refocusSelector('button[data-action="uuu-choose-bootloader"]');
+      }
+    } catch (err) {
+      addToast('error', 'Could not open the bootloader picker: ' + (errMessage(err) || 'unknown error'));
+    } finally {
+      state.uuu.pickingBootloader = false;
+    }
+  }
+
+  function setUuuTarget(value) {
+    if (isBusy()) return;
+    const next = value === 'sd' ? 'sd' : 'emmc';
+    if (state.uuu.target === next) return;
+    state.uuu.target = next;
+    renderFlashTarget();
+    if (state.flashTransport === 'uuu') renderDerived();
+    refocusSelector('button[data-action="uuu-set-target"][data-uuu-target="' + next + '"]');
+  }
+
+  // ---- Fastboot ----
+
+  function normalizeFastbootDevice(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const vendorId = Number(raw.vendorId);
+    const productId = Number(raw.productId);
+    const serial = String(raw.serial || '');
+    const id = String(raw.id || '').trim() || ('usb:' + hex4(Number.isFinite(vendorId) ? vendorId : 0) + ':' + hex4(Number.isFinite(productId) ? productId : 0) + ':' + serial);
+    return {
+      id: id,
+      vendorId: Number.isFinite(vendorId) ? vendorId : 0,
+      productId: Number.isFinite(productId) ? productId : 0,
+      product: String(raw.product || ''),
+      serial: serial,
+    };
+  }
+
+  function normalizeFastbootProbe(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const partitions = Array.isArray(src.partitions)
+      ? src.partitions.map(function (p) {
+          const entry = p && typeof p === 'object' ? p : {};
+          return {
+            name: entry.name == null ? '' : String(entry.name),
+            sizeBytes: entry.sizeBytes == null ? null : num(entry.sizeBytes),
+            type: String(entry.type || ''),
+          };
+        }).filter(function (p) { return p.name.length > 0; })
+      : [];
+    return {
+      product: String(src.product || ''),
+      serial: String(src.serial || ''),
+      bootloaderVersion: String(src.bootloaderVersion || ''),
+      protocolVersion: String(src.protocolVersion || ''),
+      partitions: partitions,
+    };
+  }
+
+  function updateFastbootExtras() {
+    const el = document.getElementById('fastbootExtras');
+    if (el) el.innerHTML = fastbootExtrasHTML();
+  }
+
+  async function loadFastbootDevices() {
+    if (isBusy()) return;
+    const st = state.fastboot;
+    const token = ++st.listToken;
+    st.listStatus = 'loading';
+    st.listError = null;
+    if (state.flashTransport === 'fastboot') {
+      renderFlashTarget();
+      renderDerived();
+    }
+
+    try {
+      const raw = await api.listFastbootDevices();
+      if (token !== st.listToken) return;
+      const list = Array.isArray(raw) ? raw.map(normalizeFastbootDevice).filter(Boolean) : [];
+      st.devices = list;
+      st.listStatus = 'ready';
+      st.listError = null;
+      if (st.selectedId && !list.some(function (d) { return d.id === st.selectedId; })) {
+        st.selectedId = null;
+        st.probeToken += 1;
+        st.probe = { status: 'idle', deviceId: null, data: null, error: null };
+      }
+    } catch (err) {
+      if (token !== st.listToken) return;
+      st.listStatus = 'error';
+      st.listError = errMessage(err) || 'Unknown error while listing fastboot devices.';
+      addToast('error', 'Could not list fastboot devices: ' + st.listError);
+    }
+    if (state.flashTransport === 'fastboot') {
+      renderFlashTarget();
+      renderDerived();
+      if (st.selectedId && (st.probe.status !== 'ready' || st.probe.deviceId !== st.selectedId)) {
+        probeFastbootDevice();
+      }
+    }
+  }
+
+  async function probeFastbootDevice() {
+    if (isBusy()) return;
+    const st = state.fastboot;
+    const id = st.selectedId;
+    if (!id) return;
+    const token = ++st.probeToken;
+    st.probe = { status: 'loading', deviceId: id, data: null, error: null };
+    if (state.flashTransport === 'fastboot') {
+      updateFastbootExtras();
+      renderDerived();
+    }
+
+    try {
+      const raw = await api.probeFastbootDevice(id);
+      if (token !== st.probeToken || st.selectedId !== id) return;
+      st.probe = { status: 'ready', deviceId: id, data: normalizeFastbootProbe(raw), error: null };
+    } catch (err) {
+      if (token !== st.probeToken || st.selectedId !== id) return;
+      st.probe = { status: 'error', deviceId: id, data: null, error: errMessage(err) || 'Could not read the fastboot device.' };
+    }
+    if (state.flashTransport === 'fastboot') {
+      updateFastbootExtras();
+      renderDerived();
+      revealElement(document.getElementById('fastbootExtras'));
+    }
+  }
+
+  function selectFastbootDevice(id) {
+    if (isBusy()) return;
+    const st = state.fastboot;
+    const value = String(id || '');
+    if (!value) return;
+    if (st.selectedId === value && st.probe.status !== 'error' && st.probe.status !== 'idle') return;
+    st.selectedId = value;
+    renderFlashTarget();
+    if (state.flashTransport === 'fastboot') renderDerived();
+    refocusSelector('button[data-action="fastboot-select-device"][data-device-id="' + cssEscape(value) + '"]');
+    probeFastbootDevice();
+  }
+
+  function pickFastbootPartition(name) {
+    if (isBusy()) return;
+    const value = String(name == null ? '' : name);
+    state.fastboot.partition = value;
+    const input = document.getElementById('fastbootPartitionInput');
+    if (input) input.value = value;
+    const root = document.getElementById('fastbootExtras');
+    if (root) {
+      Array.prototype.forEach.call(root.querySelectorAll('button[data-partition-name]'), function (chip) {
+        chip.classList.toggle('is-picked', chip.getAttribute('data-partition-name') === value.trim());
+      });
+    }
+    renderFlashOptions();
+    renderStatus();
+  }
+
+  // ---- SSH (flash + dump) ----
+
+  function updateSshExtras(scope) {
+    const el = document.getElementById(sshExtrasId(scope));
+    if (el) el.innerHTML = sshExtrasHTML(scope);
+    const btn = document.querySelector('button[data-action="ssh-test"][data-ssh-scope="' + scope + '"]');
+    if (btn) {
+      const st = sshScopeState(scope);
+      const testing = st.probe.status === 'testing';
+      btn.disabled = isBusy() || testing;
+      btn.innerHTML = (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
+        '<span>' + (testing ? 'Testing…' : 'Test connection') + '</span>';
+    }
+  }
+
+  function handleSshFieldInput(target) {
+    if (isBusy()) return;
+    const scope = target.dataset.sshScope;
+    const field = target.dataset.sshField;
+    if ((scope !== 'flash' && scope !== 'dump') || !field) return;
+    const st = sshScopeState(scope);
+    if (!Object.prototype.hasOwnProperty.call(st, field) || field === 'probe' || field === 'showPassword') return;
+    st[field] = target.value;
+    const key = sshConfigKey(st);
+    if (st.probe.key !== key) {
+      st.probeToken += 1;
+      st.probe = { status: 'idle', key: null, data: null, error: null };
+    }
+    if (scope === 'dump') syncDefaultOutput();
+    updateSshExtras(scope);
+    renderDerived();
+  }
+
+  function normalizeSshProbe(raw, cfg) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const partitions = Array.isArray(src.partitions)
+      ? src.partitions.map(function (p, i) {
+          const entry = p && typeof p === 'object' ? p : {};
+          return {
+            index: entry.index != null ? Number(entry.index) : i + 1,
+            startBytes: num(entry.startBytes),
+            sizeBytes: num(entry.sizeBytes),
+            type: String(entry.type || 'Unknown'),
+          };
+        }).sort(function (a, b) { return num(a.index) - num(b.index); })
+      : [];
+    return {
+      host: String(src.host || cfg.host),
+      devicePath: String(src.devicePath || cfg.devicePath),
+      deviceExists: Boolean(src.deviceExists),
+      isBlockDevice: Boolean(src.isBlockDevice),
+      deviceSizeBytes: src.deviceSizeBytes == null ? null : num(src.deviceSizeBytes),
+      trimmedSizeBytes: src.trimmedSizeBytes == null ? null : num(src.trimmedSizeBytes),
+      hasPartitionTable: Boolean(src.hasPartitionTable),
+      partitions: partitions,
+      kernel: String(src.kernel || ''),
+      warnings: Array.isArray(src.warnings) ? src.warnings.filter(function (w) { return typeof w === 'string' && w.trim().length > 0; }) : [],
+    };
+  }
+
+  async function sshTest(scope) {
+    if (isBusy()) return;
+    const st = sshScopeState(scope);
+    if (st.probe.status === 'testing') return;
+    const key = sshConfigKey(st);
+    const problem = sshConfigProblem(st);
+    if (problem) {
+      st.probeToken += 1;
+      st.probe = { status: 'error', key: key, data: null, error: problem };
+      updateSshExtras(scope);
+      renderDerived();
+      return;
+    }
+    const cfg = sshRequestConfig(st);
+    const token = ++st.probeToken;
+    st.probe = { status: 'testing', key: key, data: null, error: null };
+    updateSshExtras(scope);
+    renderDerived();
+
+    try {
+      const raw = await api.sshProbe({
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.username,
+        password: cfg.password,
+        devicePath: cfg.devicePath,
+      });
+      if (token !== st.probeToken || sshConfigKey(st) !== key) return;
+      st.probe = { status: 'ready', key: key, data: normalizeSshProbe(raw, cfg), error: null };
+    } catch (err) {
+      if (token !== st.probeToken || sshConfigKey(st) !== key) return;
+      st.probe = { status: 'error', key: key, data: null, error: errMessage(err) || 'Could not connect over SSH.' };
+    }
+    updateSshExtras(scope);
+    renderDerived();
+    revealElement(document.getElementById(sshExtrasId(scope)));
+  }
+
+  function togglePassword(actionEl) {
+    if (isBusy()) return;
+    const scope = actionEl.dataset.sshScope;
+    if (scope !== 'flash' && scope !== 'dump') return;
+    const st = sshScopeState(scope);
+    st.showPassword = !st.showPassword;
+    const input = document.getElementById(sshPasswordId(scope));
+    if (input) input.type = st.showPassword ? 'text' : 'password';
+    const label = st.showPassword ? 'Hide password' : 'Show password';
+    actionEl.innerHTML = icon(st.showPassword ? 'eyeOff' : 'eye', 16);
+    actionEl.setAttribute('aria-label', label);
+    actionEl.setAttribute('aria-pressed', st.showPassword ? 'true' : 'false');
+    actionEl.title = label;
+  }
+
+  // -------------------------------------------------------------------------
   // Operation lifecycle
   // -------------------------------------------------------------------------
 
@@ -2122,7 +3893,7 @@
     if (bar) bar.setAttribute('aria-valuenow', String(Math.round(p.percent)));
 
     setText('opPhase', phaseLabel(p.phase));
-    setText('opDone', formatBytes(p.done) + ' / ' + formatBytes(p.total));
+    setText('opDone', progressMetricText(p));
     setText('opSpeed', formatSpeed(p.bytesPerSec));
     setText('opMessage', p.message || phaseLabel(p.phase));
     updateOperationClock();
@@ -2173,14 +3944,19 @@
     if (o.status === 'running' || o.status === 'cancelling') updateOperationProgressUI(announce);
   }
 
-  function beginOperation(kind, request, context) {
+  // desc: { kind: 'flash'|'dump', transport, context, secret?, invoke: () => Promise<result> }
+  // `invoke` closes over the backend request (which may carry an SSH password);
+  // `context` only holds display data and never includes the password.
+  function beginOperation(desc) {
     if (isBusy()) return Promise.resolve();
     const id = ++operationSeq;
     state.operation = {
       id: id,
       status: 'running',
-      kind: kind,
-      context: context,
+      kind: desc.kind,
+      transport: desc.transport || 'raw',
+      context: desc.context || null,
+      secret: desc.secret || '',
       progress: { done: 0, total: 0, percent: 0, phase: 'preparing', message: 'Preparing…', bytesPerSec: 0 },
       result: null,
       error: null,
@@ -2195,7 +3971,7 @@
 
     // Wrap the call in a resolved promise so even a synchronous bridge error settles the operation.
     return Promise.resolve().then(function () {
-      return kind === 'flash' ? api.startFlash(request) : api.startDump(request);
+      return desc.invoke();
     }).then(function (result) {
       if (state.operation.id !== id) return;
       completeOperation(id, result);
@@ -2235,7 +4011,9 @@
     if (state.operation.id !== id) return;
     clearOperationTimer();
     const o = state.operation;
-    const message = errMessage(err) || (o.kind === 'flash' ? 'The flash operation failed.' : 'The dump operation failed.');
+    let message = errMessage(err) || (o.kind === 'flash' ? 'The flash operation failed.' : 'The dump operation failed.');
+    // Never surface the SSH password, even if a backend error echoes the request.
+    if (o.secret) message = message.split(o.secret).join('••••••');
     const cancelled = Boolean(o.cancelRequested) || /cancel/i.test(message);
     state.operation = Object.assign({}, o, {
       status: cancelled ? 'cancelled' : 'error',
@@ -2300,22 +4078,15 @@
     const kind = state.operation.kind;
     dismissOperation({ restoreFocus: false });
 
-    if (kind === 'flash') {
-      if (state.image.status === 'ready' && state.image.data && getSelectedDisk()) {
-        openConfirm('flash');
-      } else {
-        restoreFocusAfterLayer();
-        addToast('error', 'The image or target disk is no longer available. Choose them again.');
-      }
+    const ready = kind === 'flash' ? flashReadiness().ready : dumpReadiness().ready;
+    if (ready) {
+      openConfirm(kind);
       return;
     }
-
-    if (getSelectedDisk() && state.outputPath.trim()) {
-      openConfirm('dump');
-    } else {
-      restoreFocusAfterLayer();
-      addToast('error', 'The source disk or output file is no longer available. Choose them again.');
-    }
+    restoreFocusAfterLayer();
+    addToast('error', kind === 'flash'
+      ? 'The image or target is no longer ready. Check the fields and try again.'
+      : 'The source device or output file is no longer available. Check the fields and try again.');
   }
 
   function handleConfirmFlash() {
@@ -2325,47 +4096,203 @@
     const checkbox = document.getElementById('confirmEraseCheckbox');
     if (!checkbox || !checkbox.checked) return;
 
-    const disk = getSelectedDisk();
+    const t = state.flashTransport;
     const info = state.image.status === 'ready' ? state.image.data : null;
-    if (!disk || !info) {
+    if (!info) {
       closeConfirm();
-      addToast('error', 'The image or target disk is no longer available.');
+      addToast('error', 'The image is no longer available. Choose it again.');
       return;
     }
 
-    const request = {
-      diskIndex: Number(disk.index),
-      imagePath: info.path,
-      bmapPath: info.bmapPath || null,
-      verifyChecksums: Boolean(info.bmapPath) && Boolean(state.verifyChecksums),
-    };
+    if (t === 'raw') {
+      const disk = getSelectedDisk();
+      if (!disk) {
+        closeConfirm();
+        addToast('error', 'The image or target disk is no longer available.');
+        return;
+      }
+      const request = {
+        diskIndex: Number(disk.index),
+        imagePath: info.path,
+        bmapPath: info.bmapPath || null,
+        verifyChecksums: Boolean(info.bmapPath) && Boolean(state.verifyChecksums),
+      };
+      closeConfirm({ restoreFocus: false });
+      beginOperation({
+        kind: 'flash',
+        transport: 'raw',
+        context: { transport: 'raw', disk: disk, image: info, request: request },
+        invoke: function () { return api.startFlash(request); },
+      });
+      return;
+    }
 
+    if (t === 'uuu') {
+      const st = state.uuu;
+      if (st.probe.status !== 'ready' || !st.probe.found || !st.bootloaderPath.trim()) {
+        closeConfirm();
+        addToast('error', 'The UUU executable or bootloader is no longer available. Check them again.');
+        return;
+      }
+      const request = {
+        executablePath: st.executablePath.trim() || null,
+        target: st.target === 'sd' ? 'sd' : 'emmc',
+        bootloaderPath: st.bootloaderPath,
+        imagePath: info.path,
+      };
+      const context = {
+        transport: 'uuu',
+        target: request.target,
+        bootloaderPath: request.bootloaderPath,
+        imagePath: request.imagePath,
+      };
+      closeConfirm({ restoreFocus: false });
+      beginOperation({
+        kind: 'flash',
+        transport: 'uuu',
+        context: context,
+        invoke: function () { return api.startUuu(request); },
+      });
+      return;
+    }
+
+    if (t === 'fastboot') {
+      const st = state.fastboot;
+      const partition = st.partition.trim();
+      const dev = st.devices.find(function (d) { return d.id === st.selectedId; }) || null;
+      if (!dev || !partition || st.probe.status !== 'ready') {
+        closeConfirm();
+        addToast('error', 'The fastboot device or partition is no longer available. Select the device again.');
+        return;
+      }
+      const request = {
+        deviceId: dev.id,
+        partition: partition,
+        imagePath: info.path,
+        rebootAfter: Boolean(st.rebootAfter),
+      };
+      const context = {
+        transport: 'fastboot',
+        deviceLabel: fastbootDeviceLabel(dev),
+        deviceId: dev.id,
+        partition: partition,
+        rebootAfter: request.rebootAfter,
+        imagePath: info.path,
+      };
+      closeConfirm({ restoreFocus: false });
+      beginOperation({
+        kind: 'flash',
+        transport: 'fastboot',
+        context: context,
+        invoke: function () { return api.startFastbootFlash(request); },
+      });
+      return;
+    }
+
+    // SSH flash
+    const st = state.sshFlash;
+    const data = sshProbeData('flash');
+    if (sshConfigProblem(st) || st.probe.status !== 'ready' || !data || !data.deviceExists) {
+      closeConfirm();
+      addToast('error', 'The SSH connection is no longer ready. Test the connection again.');
+      return;
+    }
+    const cfg = sshRequestConfig(st);
+    const request = {
+      host: cfg.host,
+      port: cfg.port,
+      username: cfg.username,
+      password: cfg.password,
+      devicePath: cfg.devicePath,
+      imagePath: info.path,
+    };
+    const context = {
+      transport: 'ssh',
+      host: cfg.host,
+      port: cfg.port,
+      username: cfg.username,
+      devicePath: cfg.devicePath,
+      imagePath: info.path,
+    };
     closeConfirm({ restoreFocus: false });
-    beginOperation('flash', request, { disk: disk, image: info, request: request });
+    beginOperation({
+      kind: 'flash',
+      transport: 'ssh',
+      context: context,
+      secret: cfg.password,
+      invoke: function () { return api.startSshFlash(request); },
+    });
   }
 
   function handleConfirmDump() {
     if (isBusy()) return;
     const confirm = state.confirm;
     if (!confirm || confirm.kind !== 'dump') return;
+    const output = state.outputPath.trim();
+    if (!output) {
+      closeConfirm();
+      addToast('error', 'Choose an output file first.');
+      return;
+    }
+
+    if (state.dumpTransport === 'ssh') {
+      const st = state.sshDump;
+      const data = sshProbeData('dump');
+      if (sshConfigProblem(st) || st.probe.status !== 'ready' || !data || !data.deviceExists) {
+        closeConfirm();
+        addToast('error', 'The SSH connection is no longer ready. Test the connection again.');
+        return;
+      }
+      const cfg = sshRequestConfig(st);
+      const trim = isTrimEffective();
+      const request = {
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.username,
+        password: cfg.password,
+        devicePath: cfg.devicePath,
+        outputPath: output,
+        compressGzip: Boolean(state.compressGzip),
+        trimToPartitions: trim,
+      };
+      const context = {
+        transport: 'ssh',
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.username,
+        devicePath: cfg.devicePath,
+        request: { outputPath: output, compressGzip: request.compressGzip, trimToPartitions: trim },
+      };
+      closeConfirm({ restoreFocus: false });
+      beginOperation({
+        kind: 'dump',
+        transport: 'ssh',
+        context: context,
+        secret: cfg.password,
+        invoke: function () { return api.startSshDump(request); },
+      });
+      return;
+    }
 
     const disk = getSelectedDisk();
-    const output = state.outputPath.trim();
-    if (!disk || !output) {
+    if (!disk) {
       closeConfirm();
       addToast('error', 'The source disk or output file is no longer available.');
       return;
     }
-
     const request = {
       diskIndex: Number(disk.index),
       outputPath: output,
       compressGzip: Boolean(state.compressGzip),
       trimToPartitions: isTrimEffective(),
     };
-
     closeConfirm({ restoreFocus: false });
-    beginOperation('dump', request, { disk: disk, request: request });
+    beginOperation({
+      kind: 'dump',
+      transport: 'raw',
+      context: { transport: 'raw', disk: disk, request: request },
+      invoke: function () { return api.startDump(request); },
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -2434,6 +4361,63 @@
     switch (action) {
       case 'set-view':
         setView(actionEl.dataset.view);
+        break;
+
+      case 'set-transport': {
+        const view = actionEl.dataset.view;
+        const id = actionEl.dataset.transport;
+        if (view === 'flash') setFlashTransport(id);
+        else if (view === 'dump') setDumpTransport(id);
+        break;
+      }
+
+      case 'uuu-browse-exec':
+        chooseUuuExecutable();
+        break;
+
+      case 'uuu-check-exec':
+        runUuuProbe();
+        break;
+
+      case 'uuu-set-target':
+        setUuuTarget(actionEl.dataset.uuuTarget);
+        break;
+
+      case 'uuu-choose-bootloader':
+        chooseBootloader();
+        break;
+
+      case 'uuu-clear-bootloader':
+        if (!isBusy()) {
+          state.uuu.bootloaderPath = '';
+          renderFlashTarget();
+          if (state.flashTransport === 'uuu') renderDerived();
+          refocusSelector('button[data-action="uuu-choose-bootloader"]');
+        }
+        break;
+
+      case 'fastboot-refresh':
+        loadFastbootDevices();
+        break;
+
+      case 'fastboot-select-device':
+        selectFastbootDevice(actionEl.dataset.deviceId);
+        break;
+
+      case 'fastboot-retry-probe':
+        probeFastbootDevice();
+        break;
+
+      case 'fastboot-partition':
+        pickFastbootPartition(actionEl.dataset.partitionName);
+        break;
+
+      case 'ssh-test':
+        sshTest(actionEl.dataset.sshScope);
+        break;
+
+      case 'toggle-password':
+        togglePassword(actionEl);
         break;
 
       case 'refresh-disks':
@@ -2523,6 +4507,11 @@
     const option = target.dataset.option;
     if (!option || isBusy()) return;
 
+    if (option === 'rebootAfter') {
+      state.fastboot.rebootAfter = target.checked;
+      return;
+    }
+
     if (option === 'verifyChecksums') {
       state.verifyChecksums = target.checked;
       renderAll();
@@ -2550,7 +4539,34 @@
   }
 
   function handleDocumentInput(event) {
-    if (event.target === els.dumpOutputPath) handleOutputInput();
+    const target = event.target;
+    if (target === els.dumpOutputPath) {
+      handleOutputInput();
+      return;
+    }
+    if (!(target instanceof HTMLInputElement)) return;
+
+    if (target.dataset.sshField) {
+      handleSshFieldInput(target);
+      return;
+    }
+    if (target.dataset.uuuField === 'executablePath') {
+      handleUuuExecInput(target);
+      return;
+    }
+    if (target.dataset.fbField === 'partition') {
+      if (isBusy()) return;
+      state.fastboot.partition = target.value;
+      const root = document.getElementById('fastbootExtras');
+      if (root) {
+        const value = target.value.trim();
+        Array.prototype.forEach.call(root.querySelectorAll('button[data-partition-name]'), function (chip) {
+          chip.classList.toggle('is-picked', chip.getAttribute('data-partition-name') === value);
+        });
+      }
+      renderFlashOptions();
+      renderStatus();
+    }
   }
 
   function handleDocumentFocusOut(event) {
@@ -2580,6 +4596,40 @@
 
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+
+    // Arrow keys inside the connection transport radio group.
+    const transportBtn = target.closest('.transport-option');
+    if (transportBtn && !transportBtn.disabled && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      const group = transportBtn.closest('.transport-options');
+      if (group) {
+        const enabled = Array.prototype.slice.call(group.querySelectorAll('.transport-option:not([disabled])'));
+        const current = enabled.indexOf(transportBtn);
+        if (current >= 0 && enabled.length > 0) {
+          event.preventDefault();
+          const dir = (event.key === 'ArrowLeft' || event.key === 'ArrowUp') ? -1 : 1;
+          const nextBtn = enabled[(current + dir + enabled.length) % enabled.length];
+          if (transportBtn.dataset.view === 'flash') setFlashTransport(nextBtn.dataset.transport);
+          else setDumpTransport(nextBtn.dataset.transport);
+        }
+      }
+      return;
+    }
+
+    // Enter in an SSH field runs Test connection.
+    const sshField = target.closest('[data-ssh-field]');
+    if (sshField && event.key === 'Enter') {
+      event.preventDefault();
+      sshTest(sshField.dataset.sshScope);
+      return;
+    }
+
+    // Arrow keys inside the UUU target segmented control.
+    const segBtn = target.closest('.segmented-option');
+    if (segBtn && !segBtn.disabled && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      setUuuTarget(state.uuu.target === 'emmc' ? 'sd' : 'emmc');
+      return;
+    }
 
     // Arrow-key navigation between mode tabs.
     const tab = target.closest('.mode-tab');

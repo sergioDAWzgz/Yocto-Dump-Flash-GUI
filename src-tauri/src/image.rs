@@ -154,6 +154,41 @@ pub fn probe_image(path: &str) -> Result<ImageInfo, String> {
     probe_image_with_bmap(path, None).map(|(info, _)| info)
 }
 
+/// Probe only what is needed to stream the uncompressed image (ignores any
+/// `.bmap` sidecar). Used by transports that flash the raw stream (SSH,
+/// fastboot, UUU) and do not do sparse/bmap writes.
+pub fn probe_image_stream(path: &str) -> Result<ImageInfo, String> {
+    let image_path = Path::new(path);
+    let meta = std::fs::metadata(image_path)
+        .map_err(|e| format!("Cannot access image '{}': {e}", path))?;
+    if !meta.is_file() {
+        return Err(format!("'{path}' is not a file"));
+    }
+    let file_size_bytes = meta.len();
+    let compressed = is_gzip_file(image_path)?;
+    let image_size_bytes = if compressed {
+        gzip_uncompressed_size(image_path)?
+    } else {
+        file_size_bytes
+    };
+    let file_name = image_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string());
+    Ok(ImageInfo {
+        path: path.to_string(),
+        file_name,
+        compressed,
+        file_size_bytes,
+        image_size_bytes,
+        bmap_path: None,
+        bmap_block_size: None,
+        bmap_blocks: None,
+        bmap_mapped_blocks: None,
+        bmap_checksum_valid: None,
+    })
+}
+
 /// Open the uncompressed byte stream of the image.
 pub fn open_image_stream(path: &Path, compressed: bool) -> Result<Box<dyn Read>, String> {
     let file = File::open(path).map_err(|e| format!("Cannot open '{}': {e}", path.display()))?;
