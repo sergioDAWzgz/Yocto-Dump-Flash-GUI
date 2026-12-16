@@ -52,6 +52,7 @@
     folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/>',
     chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
     network: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3Z"/>',
+    download: '<path d="M12 4v11"/><path d="m7.5 10.8 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/>',
     eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
     eyeOff: '<path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a16 16 0 0 1-2.7 3.5"/><path d="M6.2 7.6A16.4 16.4 0 0 0 2.5 12S6 18.2 12 18.2c1.4 0 2.7-.3 3.8-.8"/><path d="M10 10a2.8 2.8 0 0 0 4 4"/>',
   };
@@ -208,7 +209,11 @@
   const UUU_TARGET_NAMES = { emmc: 'eMMC (emmc_all)', sd: 'microSD (sd_all)' };
   const UUU_TARGET_SHORT = { emmc: 'eMMC', sd: 'microSD' };
 
-  const UUU_NOT_FOUND_MESSAGE = 'NXP mfgtools uuu.exe was not found. Download it from github.com/nxp-imx/mfgtools/releases and select the executable.';
+  const UUU_NOT_FOUND_MESSAGE = 'uuu.exe was not found. Use Download UUU to fetch it again, or select your own copy with Browse…';
+
+  const SSH_CLIENT_NOT_FOUND_FALLBACK = 'ssh.exe was not found on this PC. Install the Windows OpenSSH Client to test, flash, or dump over SSH.';
+  const SSH_CLIENT_INSTALL_BUSY_TEXT = 'Installing OpenSSH Client… (this can take a minute)';
+  const ZADIG_FALLBACK_MESSAGE = 'Zadig was downloaded and opened. Select the fastboot device (check its VID:PID above), choose the WinUSB driver, click Install Driver, close Zadig, then press Refresh.';
 
   function transportName(id) {
     const found = TRANSPORTS.find(function (t) { return t.id === id; });
@@ -332,11 +337,17 @@
       probeUuu: function (executablePath) {
         return runtime.core.invoke('probe_uuu', { executablePath: executablePath });
       },
+      downloadUuu: function () {
+        return runtime.core.invoke('download_uuu');
+      },
       startUuu: function (request) {
         return runtime.core.invoke('start_uuu', { request: request });
       },
       listFastbootDevices: function () {
         return runtime.core.invoke('list_fastboot_devices');
+      },
+      downloadZadig: function () {
+        return runtime.core.invoke('download_zadig');
       },
       probeFastbootDevice: function (deviceId) {
         return runtime.core.invoke('probe_fastboot_device', { deviceId: deviceId });
@@ -352,6 +363,12 @@
       },
       startSshDump: function (request) {
         return runtime.core.invoke('start_ssh_dump', { request: request });
+      },
+      checkSshClient: function () {
+        return runtime.core.invoke('check_ssh_client');
+      },
+      installSshClient: function () {
+        return runtime.core.invoke('install_ssh_client');
       },
       cancelOperation: function () {
         return runtime.core.invoke('cancel_operation');
@@ -371,6 +388,23 @@
     const wait = function (ms) {
       return new Promise(function (resolve) { window.setTimeout(resolve, ms); });
     };
+
+    // Preview edge cases can be forced from the URL, e.g.
+    // index.html?previewSshMissing=1&previewUuuMissing=1
+    const previewFlags = (function () {
+      let params = null;
+      try {
+        params = new URLSearchParams(window.location.search || '');
+      } catch (_) {
+        params = null;
+      }
+      const on = function (name) {
+        if (!params) return false;
+        const value = params.get(name);
+        return value === '1' || value === 'true';
+      };
+      return { sshMissing: on('previewSshMissing'), uuuMissing: on('previewUuuMissing') };
+    })();
 
     const mockDisks = [
       {
@@ -497,6 +531,31 @@
       path: 'C:\\tools\\mfgtools\\uuu.exe',
       version: '1.5.165',
     };
+    const mockUuuDownloaded = {
+      found: true,
+      path: 'C:\\Users\\Demo\\AppData\\Local\\YoctoDumpFlash\\uuu\\uuu.exe',
+      version: 'uuu (Universal Update Utility) for nxp imx chips -- libuuu_1.5.243-0-g230f1b1',
+      message: 'UUU is ready.',
+    };
+    const mockSshClientReady = {
+      found: true,
+      path: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe',
+      version: 'OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2',
+      message: 'Windows OpenSSH Client is available.',
+    };
+    const mockSshClientMissing = {
+      found: false,
+      path: null,
+      version: null,
+      message: 'ssh.exe was not found on this PC. Install the Windows OpenSSH Client to test, flash, or dump over SSH.',
+    };
+    const mockZadigResult = {
+      path: 'C:\\Users\\Demo\\AppData\\Local\\YoctoDumpFlash\\zadig\\zadig-2.9.exe',
+      launched: true,
+      message: 'Zadig was downloaded and opened. Select the fastboot device, install the WinUSB driver, then press Refresh.',
+    };
+    let mockUuuDownloadedFlag = false;
+    let mockSshInstalledFlag = false;
     const mockBootloaders = [
       'C:\\images\\flash.bin',
       'C:\\images\\imx-boot-imx8mmevk-sd.bin-flash_evk',
@@ -932,6 +991,15 @@
           if (requested && /not[-_ ]?found|missing/i.test(requested)) {
             return { found: false, path: null, version: null, message: UUU_NOT_FOUND_MESSAGE };
           }
+          if (requested && requested.toLowerCase() === mockUuuDownloaded.path.toLowerCase()) {
+            return clone(mockUuuDownloaded);
+          }
+          if (!requested) {
+            if (previewFlags.uuuMissing && !mockUuuDownloadedFlag) {
+              return { found: false, path: null, version: null, message: UUU_NOT_FOUND_MESSAGE };
+            }
+            if (mockUuuDownloadedFlag) return clone(mockUuuDownloaded);
+          }
           return {
             found: true,
             path: requested || mockUuu.path,
@@ -940,11 +1008,20 @@
           };
         });
       },
+      downloadUuu: function () {
+        return wait(900).then(function () {
+          mockUuuDownloadedFlag = true;
+          return clone(mockUuuDownloaded);
+        });
+      },
       startUuu: function (request) {
         return simulate(uuuSpec(request));
       },
       listFastbootDevices: function () {
         return wait(380).then(function () { return clone(mockFastbootDevices); });
+      },
+      downloadZadig: function () {
+        return wait(800).then(function () { return clone(mockZadigResult); });
       },
       probeFastbootDevice: function (deviceId) {
         return wait(300).then(function () {
@@ -975,6 +1052,18 @@
       },
       startSshDump: function (request) {
         return simulate(sshDumpSpec(request));
+      },
+      checkSshClient: function () {
+        return wait(260).then(function () {
+          if (previewFlags.sshMissing && !mockSshInstalledFlag) return clone(mockSshClientMissing);
+          return clone(mockSshClientReady);
+        });
+      },
+      installSshClient: function () {
+        return wait(previewFlags.sshMissing ? 1100 : 500).then(function () {
+          mockSshInstalledFlag = true;
+          return clone(mockSshClientReady);
+        });
       },
       startFlash: function (request) {
         return simulate(rawFlashSpec(request));
@@ -1085,6 +1174,8 @@
       pickingExec: false,
       pickingBootloader: false,
       autoProbed: false,
+      downloading: false,
+      downloadError: null,
       probeToken: 0,
       probe: {
         status: 'idle',
@@ -1109,7 +1200,13 @@
       probe: { status: 'idle', deviceId: null, data: null, error: null },
       partition: '',
       rebootAfter: true,
+      zadig: { status: 'idle', path: null, launched: false, message: '', error: null },
+      zadigToken: 0,
     };
+  }
+
+  function newSshClientState() {
+    return { status: 'checking', info: null, error: null, errorKind: null, pending: false, token: 0 };
   }
 
   const state = {
@@ -1140,6 +1237,7 @@
     fastboot: newFastbootState(),
     sshFlash: newSshState(),
     sshDump: newSshState(),
+    sshClient: newSshClientState(),
   };
 
   let operationSeq = 0;
@@ -1185,6 +1283,32 @@
 
   function sshPasswordId(scope) {
     return scope === 'dump' ? 'sshDumpPassword' : 'sshFlashPassword';
+  }
+
+  function sshClientSlotId(scope) {
+    return scope === 'dump' ? 'sshClientDump' : 'sshClientFlash';
+  }
+
+  function sshTestNoteId(scope) {
+    return scope === 'dump' ? 'sshDumpTestNote' : 'sshFlashTestNote';
+  }
+
+  function sshTestNoteText() {
+    return sshClientReady()
+      ? 'Press Enter in any field to test. Any change requires a new test.'
+      : 'The OpenSSH Client is required to test and use this connection.';
+  }
+
+  function sshClientReady() {
+    return state.sshClient.status === 'ready';
+  }
+
+  function sshClientHint() {
+    const status = state.sshClient.status;
+    if (status === 'missing') return 'Install the OpenSSH Client to continue.';
+    if (status === 'installing') return 'Installing the OpenSSH Client…';
+    if (status === 'error') return 'The OpenSSH Client is unavailable. Retry the check in the SSH panel.';
+    return 'Checking for the Windows OpenSSH Client…';
   }
 
   // Ready SSH probe for a view; null when stale, idle, testing, failed, or missing the device.
@@ -1868,8 +1992,20 @@
 
   // ---- UUU ----
 
+  function uuuDownloadVisible() {
+    const st = state.uuu;
+    return st.downloading || Boolean(st.downloadError) || st.probe.status === 'notfound' || st.probe.status === 'error';
+  }
+
   function uuuProbeStripHTML() {
-    const p = state.uuu.probe;
+    const st = state.uuu;
+    const p = st.probe;
+    if (st.downloadError) {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>UUU download failed</strong>' + esc(st.downloadError) + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="uuu-download"' + (isBusy() || st.downloading ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
     if (p.status === 'checking') {
       return '<div class="target-strip is-busy" role="status"><span class="spinner" aria-hidden="true"></span><div class="target-strip-body"><span class="target-strip-title">Checking for uuu.exe…</span></div></div>';
     }
@@ -1883,7 +2019,7 @@
     if (p.status === 'error') {
       return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
         '<div class="inline-error-body"><strong>UUU check failed</strong>' + esc(p.error || 'Could not check the executable.') + '</div>' +
-        '<button type="button" class="btn btn-secondary btn-small" data-action="uuu-check-exec"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="uuu-check-exec"' + (isBusy() || st.downloading ? ' disabled' : '') + '>Retry</button>' +
       '</div>';
     }
     if (p.status === 'notfound') {
@@ -1902,12 +2038,22 @@
     '</div>';
   }
 
+  function uuuDownloadButtonInnerHTML() {
+    const st = state.uuu;
+    if (st.downloading) {
+      return '<span class="spinner spinner-sm" aria-hidden="true"></span><span>Downloading uuu.exe…</span>';
+    }
+    return icon('download', 14) + '<span>Download UUU</span>';
+  }
+
   function uuuTargetHTML() {
     const busy = isBusy();
     const st = state.uuu;
-    const dis = busy ? ' disabled' : '';
+    const locked = busy || st.downloading;
+    const dis = locked ? ' disabled' : '';
     const checking = st.probe.status === 'checking';
     const bootName = st.bootloaderPath ? basename(st.bootloaderPath) : '';
+    const downloadVisible = uuuDownloadVisible();
     const targets = [
       { value: 'emmc', label: 'eMMC', mono: 'emmc_all' },
       { value: 'sd', label: 'microSD', mono: 'sd_all' },
@@ -1925,11 +2071,14 @@
         '<div class="field-row">' +
           '<input class="text-input mono" id="uuuExecInput" data-uuu-field="executablePath" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Auto-detect uuu.exe (leave empty)" value="' + esc(st.executablePath) + '"' + dis + '>' +
           '<button type="button" class="btn btn-secondary btn-input" data-action="uuu-browse-exec"' + dis + '>' + icon('folder', 14) + '<span>Browse…</span></button>' +
-          '<button type="button" class="btn btn-secondary btn-input" data-action="uuu-check-exec"' + (busy || checking ? ' disabled' : '') + '>' +
+          '<button type="button" class="btn btn-secondary btn-input" data-action="uuu-check-exec"' + (locked || checking ? ' disabled' : '') + '>' +
             (checking ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 14)) + '<span>Check</span>' +
           '</button>' +
+          '<button type="button" class="btn btn-secondary btn-input btn-uuu-download" data-action="uuu-download"' + (downloadVisible ? '' : ' hidden') + (locked || !downloadVisible ? ' disabled' : '') + (st.downloading ? ' aria-busy="true"' : '') + '>' +
+            uuuDownloadButtonInnerHTML() +
+          '</button>' +
         '</div>' +
-        '<p class="field-hint">Leave empty to auto-detect <span class="mono">uuu.exe</span> on PATH, or select the executable from NXP mfgtools.</p>' +
+        '<p class="field-hint">UUU is bundled with the app and detected automatically — leave this empty to use it. You can also select your own <span class="mono">uuu.exe</span>; if it is missing, download it again.</p>' +
         '<div class="target-extras" id="uuuExtras" aria-live="polite">' + uuuProbeStripHTML() + '</div>' +
       '</div>' +
       '<div class="target-block">' +
@@ -2060,6 +2209,59 @@
     return html;
   }
 
+  function fastbootZadigPending() {
+    return state.fastboot.zadig.status === 'downloading';
+  }
+
+  function fastbootZadigButtonInnerHTML() {
+    if (fastbootZadigPending()) {
+      return '<span class="spinner spinner-sm" aria-hidden="true"></span><span>Downloading Zadig…</span>';
+    }
+    return icon('download', 13) + '<span>Download &amp; open Zadig</span>';
+  }
+
+  function fastbootZadigStatusHTML() {
+    const z = state.fastboot.zadig;
+    if (z.status === 'downloading') {
+      return '<div class="target-strip is-busy" role="status" aria-busy="true"><span class="spinner" aria-hidden="true"></span>' +
+        '<div class="target-strip-body"><span class="target-strip-title">Downloading Zadig…</span>' +
+        '<span class="target-strip-sub">zadig-2.9.exe is saved to the app data folder and opened automatically.</span></div></div>';
+    }
+    if (z.status === 'done') {
+      return '<div class="target-strip is-ok">' + icon('checkCircle', 16) +
+        '<div class="target-strip-body">' +
+          '<span class="target-strip-title">' + (z.launched ? 'Zadig opened' : 'Zadig downloaded') + '</span>' +
+          '<span class="target-strip-sub">' + esc(z.message || ZADIG_FALLBACK_MESSAGE) + '</span>' +
+          (z.path ? '<span class="target-strip-sub mono" title="' + esc(z.path) + '">' + esc(z.path) + '</span>' : '') +
+        '</div></div>';
+    }
+    if (z.status === 'error') {
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>Could not open Zadig</strong>' + esc(z.error || 'The download failed.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="fastboot-zadig"' + (isBusy() ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    return '';
+  }
+
+  function fastbootWinusbHTML() {
+    const pending = fastbootZadigPending();
+    const disabled = isBusy() || pending;
+    return '<div class="winusb-help" role="group" aria-labelledby="winusbHelpTitle">' +
+      '<div class="winusb-head">' +
+        '<span class="winusb-mark" aria-hidden="true">' + icon('usb', 15) + '</span>' +
+        '<div class="winusb-copy">' +
+          '<span class="winusb-title" id="winusbHelpTitle">WinUSB driver</span>' +
+          '<span class="winusb-text">Windows needs a WinUSB driver for the fastboot interface.</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small winusb-btn" data-action="fastboot-zadig"' + (disabled ? ' disabled' : '') + (pending ? ' aria-busy="true"' : '') + '>' +
+          fastbootZadigButtonInnerHTML() +
+        '</button>' +
+      '</div>' +
+      '<div class="winusb-status" id="fastbootZadigStatus" aria-live="polite">' + fastbootZadigStatusHTML() + '</div>' +
+    '</div>';
+  }
+
   function fastbootTargetHTML() {
     const st = state.fastboot;
     const busy = isBusy();
@@ -2077,6 +2279,9 @@
         '<div class="target-extras" id="fastbootExtras" aria-live="polite">' + fastbootExtrasHTML() + '</div>' +
       '</div>' +
       '<div class="target-block">' +
+        fastbootWinusbHTML() +
+      '</div>' +
+      '<div class="target-block">' +
         '<label class="field-label" for="fastbootPartitionInput">Partition</label>' +
         '<input class="text-input mono" id="fastbootPartitionInput" data-fb-field="partition" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="boot, rootfs, gpt, mbr, 0.1" value="' + esc(st.partition) + '"' + dis + '>' +
         '<p class="field-hint">GPT partition name, MBR name (e.g. mmcsd...), or U-Boot partition syntax like 0.1; gpt/mbr write the partition table.</p>' +
@@ -2092,6 +2297,47 @@
   }
 
   // ---- SSH (flash + dump) ----
+
+  function sshClientStripHTML() {
+    const sc = state.sshClient;
+    const busy = isBusy();
+    if (sc.status === 'checking') {
+      return '<div class="target-strip is-busy" role="status"><span class="spinner spinner-sm" aria-hidden="true"></span>' +
+        '<div class="target-strip-body"><span class="target-strip-sub">Checking for the Windows OpenSSH Client…</span></div></div>';
+    }
+    if (sc.status === 'ready') {
+      const version = sc.info && sc.info.version ? sc.info.version : '';
+      return '<div class="ssh-client-ready">' + icon('checkCircle', 14) +
+        '<span class="ssh-client-ready-title">OpenSSH Client ready</span>' +
+        (version ? '<span class="ssh-client-ready-version" title="' + esc(version) + '">' + esc(version) + '</span>' : '') +
+      '</div>';
+    }
+    if (sc.status === 'installing') {
+      return '<div class="target-strip is-busy" role="status" aria-busy="true"><span class="spinner" aria-hidden="true"></span>' +
+        '<div class="target-strip-body">' +
+          '<span class="target-strip-title">' + esc(SSH_CLIENT_INSTALL_BUSY_TEXT) + '</span>' +
+          '<span class="target-strip-sub">Windows is adding the OpenSSH Client optional feature. Keep the app open until it finishes.</span>' +
+        '</div></div>';
+    }
+    if (sc.status === 'error') {
+      const isInstall = sc.errorKind === 'install';
+      return '<div class="inline-error" role="alert">' + icon('alertCircle', 16) +
+        '<div class="inline-error-body"><strong>' + (isInstall ? 'OpenSSH Client installation failed' : 'Could not check for the OpenSSH Client') + '</strong>' +
+          esc(sc.error || 'Unknown error.') + '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="' + (isInstall ? 'ssh-client-install' : 'ssh-client-check') + '"' + (busy ? ' disabled' : '') + '>Retry</button>' +
+      '</div>';
+    }
+    const message = (sc.info && sc.info.message) ? sc.info.message : SSH_CLIENT_NOT_FOUND_FALLBACK;
+    return '<div class="target-strip is-warn ssh-client-warning" role="status">' + icon('warning', 16) +
+      '<div class="target-strip-body">' +
+        '<span class="target-strip-title">OpenSSH Client not found</span>' +
+        '<span class="target-strip-sub">' + esc(message) + '</span>' +
+      '</div>' +
+      '<button type="button" class="btn btn-secondary btn-small ssh-client-install-btn" data-action="ssh-client-install"' + (busy ? ' disabled' : '') + '>' +
+        icon('download', 13) + '<span>Install OpenSSH Client</span>' +
+      '</button>' +
+    '</div>';
+  }
 
   function sshExtrasHTML(scope) {
     const st = sshScopeState(scope);
@@ -2161,8 +2407,10 @@
     const dis = busy ? ' disabled' : '';
     const pwdId = sshPasswordId(scope);
     const eyeLabel = st.showPassword ? 'Hide password' : 'Show password';
+    const clientReady = sshClientReady();
 
     return '<div class="target-alt-body">' +
+      '<div class="ssh-client-slot" id="' + esc(sshClientSlotId(scope)) + '" aria-live="polite">' + sshClientStripHTML() + '</div>' +
       '<div class="ssh-grid">' +
         '<div class="ssh-field span-4">' +
           '<label class="field-label" for="' + esc(scope) + 'SshHost">Host</label>' +
@@ -2190,11 +2438,11 @@
         '</div>' +
       '</div>' +
       '<div class="ssh-test-row">' +
-        '<button type="button" class="btn btn-secondary" data-action="ssh-test" data-ssh-scope="' + esc(scope) + '"' + (busy || testing ? ' disabled' : '') + '>' +
+        '<button type="button" class="btn btn-secondary" data-action="ssh-test" data-ssh-scope="' + esc(scope) + '"' + (busy || testing || !clientReady ? ' disabled' : '') + (testing ? ' aria-busy="true"' : '') + '>' +
           (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
           '<span>' + (testing ? 'Testing…' : 'Test connection') + '</span>' +
         '</button>' +
-        '<span class="ssh-test-note">Press Enter in any field to test. Any change requires a new test.</span>' +
+        '<span class="ssh-test-note" id="' + esc(sshTestNoteId(scope)) + '">' + esc(sshTestNoteText()) + '</span>' +
       '</div>' +
       '<div class="target-extras" id="' + sshExtrasId(scope) + '" aria-live="polite">' + sshExtrasHTML(scope) + '</div>' +
     '</div>';
@@ -2233,8 +2481,9 @@
     if (t === 'uuu') {
       const st = state.uuu;
       const probe = st.probe;
+      if (st.downloading) return { ready: false, hint: 'Downloading uuu.exe…' };
       if (probe.status === 'checking') return { ready: false, hint: 'Checking for the UUU executable…' };
-      if (probe.status === 'notfound') return { ready: false, hint: 'uuu.exe was not found. Browse to uuu.exe or install NXP mfgtools.' };
+      if (probe.status === 'notfound') return { ready: false, hint: 'uuu.exe was not found. Use Download UUU or select it with Browse…' };
       if (probe.status !== 'ready' || !probe.found) return { ready: false, hint: 'Check the UUU executable to continue.' };
       if (imageError) return { ready: false, hint: 'Choose a readable image to continue.' };
       if (!ready) return { ready: false, hint: 'Choose a source image to continue.' };
@@ -2255,6 +2504,7 @@
     }
 
     const st = state.sshFlash;
+    if (!sshClientReady()) return { ready: false, hint: sshClientHint() };
     const problem = sshConfigProblem(st);
     if (problem) return { ready: false, hint: problem };
     if (st.probe.status === 'testing') return { ready: false, hint: 'Testing SSH connection…' };
@@ -2331,6 +2581,7 @@
 
     if (state.dumpTransport === 'ssh') {
       const st = state.sshDump;
+      if (!sshClientReady()) return { ready: false, hint: sshClientHint() };
       const problem = sshConfigProblem(st);
       if (problem) return { ready: false, hint: problem };
       if (st.probe.status === 'testing') return { ready: false, hint: 'Testing SSH connection…' };
@@ -3466,25 +3717,46 @@
 
   // ---- UUU ----
 
+  function syncUuuButtons() {
+    const st = state.uuu;
+    const busy = isBusy();
+    const downloading = st.downloading;
+    const checking = st.probe.status === 'checking';
+    const input = document.getElementById('uuuExecInput');
+    if (input) input.disabled = busy || downloading;
+    const browse = document.querySelector('button[data-action="uuu-browse-exec"]');
+    if (browse) browse.disabled = busy || downloading;
+    const check = document.querySelector('button[data-action="uuu-check-exec"]');
+    if (check) {
+      check.disabled = busy || downloading || checking;
+      check.innerHTML = (checking ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 14)) + '<span>Check</span>';
+    }
+    const download = document.querySelector('#flashTargetAlt .btn-uuu-download');
+    if (download) {
+      const visible = uuuDownloadVisible();
+      download.hidden = !visible;
+      download.disabled = !visible || busy || downloading;
+      if (downloading) download.setAttribute('aria-busy', 'true');
+      else download.removeAttribute('aria-busy');
+      download.innerHTML = uuuDownloadButtonInnerHTML();
+    }
+  }
+
   function updateUuuExtras() {
     const el = document.getElementById('uuuExtras');
     if (el) el.innerHTML = uuuProbeStripHTML();
-    const btn = document.querySelector('button[data-action="uuu-check-exec"]');
-    if (btn) {
-      const checking = state.uuu.probe.status === 'checking';
-      btn.disabled = isBusy() || checking;
-      btn.innerHTML = (checking ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('refresh', 14)) + '<span>Check</span>';
-    }
+    syncUuuButtons();
   }
 
   async function runUuuProbe() {
     if (isBusy()) return;
     const st = state.uuu;
-    if (st.probe.status === 'checking') return;
+    if (st.probe.status === 'checking' || st.downloading) return;
     const execPath = st.executablePath.trim();
     const forPath = execPath || null;
     if (st.probe.status === 'ready' && st.probe.found && st.probe.forPath === forPath) return;
     const token = ++st.probeToken;
+    st.downloadError = null;
     st.probe = { status: 'checking', found: false, path: null, version: null, message: '', error: null, forPath: forPath };
     updateUuuExtras();
     renderDerived();
@@ -3504,7 +3776,7 @@
         forPath: forPath,
       };
       if (found && src.path) rememberUuuPath(src.path);
-      if (!found) addToast('info', 'UUU executable not found. Download NXP mfgtools and select uuu.exe.');
+      if (!found) addToast('info', 'UUU executable not found. Use Download UUU to fetch it.');
     } catch (err) {
       if (token !== st.probeToken) return;
       st.probe = {
@@ -3525,10 +3797,55 @@
     }
   }
 
+  async function downloadUuu() {
+    if (isBusy()) return;
+    const st = state.uuu;
+    if (st.downloading) return;
+    st.downloading = true;
+    st.downloadError = null;
+    updateUuuExtras();
+    renderDerived();
+
+    try {
+      const raw = await api.downloadUuu();
+      const src = raw && typeof raw === 'object' ? raw : {};
+      const found = Boolean(src.found);
+      st.downloading = false;
+      st.probeToken += 1;
+      const nextPath = found && src.path ? String(src.path) : null;
+      st.probe = {
+        status: found ? 'ready' : 'notfound',
+        found: found,
+        path: nextPath,
+        version: src.version ? String(src.version) : null,
+        message: String(src.message || (found ? 'UUU is ready.' : UUU_NOT_FOUND_MESSAGE)),
+        error: null,
+        forPath: nextPath ? nextPath.trim() : (st.executablePath.trim() || null),
+      };
+      if (found && nextPath) {
+        st.executablePath = nextPath;
+        const input = document.getElementById('uuuExecInput');
+        if (input) input.value = nextPath;
+        rememberUuuPath(nextPath);
+        addToast('success', 'UUU downloaded and ready.');
+      } else {
+        addToast('info', st.probe.message);
+      }
+    } catch (err) {
+      st.downloading = false;
+      st.downloadError = errMessage(err) || 'Could not download uuu.exe.';
+      addToast('error', 'Could not download uuu.exe: ' + st.downloadError);
+    }
+    updateUuuExtras();
+    renderDerived();
+    if (state.flashTransport === 'uuu') revealElement(document.getElementById('uuuExtras'));
+  }
+
   function handleUuuExecInput(target) {
     if (isBusy()) return;
     const st = state.uuu;
     st.executablePath = target.value;
+    st.downloadError = null;
     const key = target.value.trim() || null;
     if (st.probe.forPath !== key) {
       st.probeToken += 1;
@@ -3539,12 +3856,13 @@
   }
 
   async function chooseUuuExecutable() {
-    if (isBusy() || state.uuu.pickingExec) return;
+    if (isBusy() || state.uuu.pickingExec || state.uuu.downloading) return;
     state.uuu.pickingExec = true;
     try {
       const picked = await api.pickExecutableFile();
       if (typeof picked === 'string' && picked) {
         state.uuu.executablePath = picked;
+        state.uuu.downloadError = null;
         state.uuu.probeToken += 1;
         state.uuu.probe = { status: 'idle', found: false, path: null, version: null, message: '', error: null, forPath: picked.trim() || null };
         renderFlashTarget();
@@ -3697,6 +4015,65 @@
     }
   }
 
+  function updateFastbootZadigUI() {
+    const status = document.getElementById('fastbootZadigStatus');
+    if (status) status.innerHTML = fastbootZadigStatusHTML();
+    const btn = document.querySelector('button[data-action="fastboot-zadig"]');
+    if (btn) {
+      const pending = fastbootZadigPending();
+      btn.disabled = isBusy() || pending;
+      if (pending) btn.setAttribute('aria-busy', 'true');
+      else btn.removeAttribute('aria-busy');
+      btn.innerHTML = fastbootZadigButtonInnerHTML();
+    }
+    renderDerived();
+    if (state.flashTransport !== 'fastboot') return;
+    revealElement(status);
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const retry = status ? status.querySelector('button[data-action="fastboot-zadig"]:not([disabled])') : null;
+    if (retry) {
+      try { retry.focus({ preventScroll: true }); } catch (_) { retry.focus(); }
+    } else {
+      refocusSelector('button[data-action="fastboot-zadig"]');
+    }
+  }
+
+  async function downloadZadig() {
+    if (isBusy()) return;
+    const st = state.fastboot;
+    if (st.zadig.status === 'downloading') return;
+    const token = ++st.zadigToken;
+    st.zadig = { status: 'downloading', path: st.zadig.path, launched: false, message: '', error: null };
+    updateFastbootZadigUI();
+
+    try {
+      const raw = await api.downloadZadig();
+      if (token !== st.zadigToken) return;
+      const src = raw && typeof raw === 'object' ? raw : {};
+      const launched = Boolean(src.launched);
+      st.zadig = {
+        status: 'done',
+        path: src.path ? String(src.path) : null,
+        launched: launched,
+        message: String(src.message || ZADIG_FALLBACK_MESSAGE),
+        error: null,
+      };
+      addToast('success', launched ? 'Zadig was downloaded and opened.' : 'Zadig was downloaded.');
+    } catch (err) {
+      if (token !== st.zadigToken) return;
+      st.zadig = {
+        status: 'error',
+        path: st.zadig.path,
+        launched: false,
+        message: '',
+        error: errMessage(err) || 'Could not download Zadig.',
+      };
+      addToast('error', 'Could not download Zadig: ' + st.zadig.error);
+    }
+    updateFastbootZadigUI();
+  }
+
   function selectFastbootDevice(id) {
     if (isBusy()) return;
     const st = state.fastboot;
@@ -3728,17 +4105,128 @@
 
   // ---- SSH (flash + dump) ----
 
+  function normalizeSshClientInfo(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const found = Boolean(src.found);
+    return {
+      found: found,
+      path: src.path ? String(src.path) : null,
+      version: src.version ? String(src.version) : null,
+      message: String(src.message || (found ? 'Windows OpenSSH Client is available.' : SSH_CLIENT_NOT_FOUND_FALLBACK)),
+    };
+  }
+
+  function applySshClientInfo(raw) {
+    const sc = state.sshClient;
+    const info = normalizeSshClientInfo(raw);
+    sc.info = info;
+    sc.error = null;
+    sc.errorKind = null;
+    sc.status = info.found ? 'ready' : 'missing';
+  }
+
+  function syncSshTestButton(scope, btn) {
+    if (!btn) return;
+    const st = sshScopeState(scope);
+    const testing = st.probe.status === 'testing';
+    btn.disabled = isBusy() || testing || !sshClientReady();
+    if (testing) btn.setAttribute('aria-busy', 'true');
+    else btn.removeAttribute('aria-busy');
+    btn.innerHTML = (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
+      '<span>' + (testing ? 'Testing…' : 'Test connection') + '</span>';
+  }
+
+  function updateSshClientUI() {
+    const active = document.activeElement;
+    let activeScope = null;
+    ['flash', 'dump'].forEach(function (scope) {
+      const slot = document.getElementById(sshClientSlotId(scope));
+      if (slot && active && slot.contains(active)) activeScope = scope;
+    });
+
+    const html = sshClientStripHTML();
+    const noteText = sshTestNoteText();
+    ['flash', 'dump'].forEach(function (scope) {
+      const slot = document.getElementById(sshClientSlotId(scope));
+      if (slot) slot.innerHTML = html;
+      const note = document.getElementById(sshTestNoteId(scope));
+      if (note) note.textContent = noteText;
+      const btn = document.querySelector('button[data-action="ssh-test"][data-ssh-scope="' + scope + '"]');
+      syncSshTestButton(scope, btn);
+    });
+    renderDerived();
+
+    if (!activeScope) return;
+    const slot = document.getElementById(sshClientSlotId(activeScope));
+    const stripBtn = slot ? slot.querySelector('button:not([disabled])') : null;
+    const testBtn = document.querySelector('button[data-action="ssh-test"][data-ssh-scope="' + activeScope + '"]');
+    const target = stripBtn || (testBtn && !testBtn.disabled ? testBtn : null);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
+    }
+  }
+
+  async function checkSshClient() {
+    const sc = state.sshClient;
+    if (sc.pending) return;
+    const token = ++sc.token;
+    sc.pending = true;
+    sc.status = 'checking';
+    sc.error = null;
+    sc.errorKind = null;
+    updateSshClientUI();
+
+    try {
+      const raw = await api.checkSshClient();
+      if (token !== sc.token) return;
+      applySshClientInfo(raw);
+    } catch (err) {
+      if (token !== sc.token) return;
+      sc.status = 'error';
+      sc.errorKind = 'check';
+      sc.error = errMessage(err) || 'Could not check for the OpenSSH Client.';
+      addToast('error', 'Could not check for the OpenSSH Client: ' + sc.error);
+    }
+    if (token === sc.token) {
+      sc.pending = false;
+      updateSshClientUI();
+    }
+  }
+
+  async function installSshClient() {
+    const sc = state.sshClient;
+    if (sc.pending || isBusy()) return;
+    const token = ++sc.token;
+    sc.pending = true;
+    sc.status = 'installing';
+    sc.error = null;
+    sc.errorKind = null;
+    updateSshClientUI();
+
+    try {
+      const raw = await api.installSshClient();
+      if (token !== sc.token) return;
+      applySshClientInfo(raw);
+    } catch (err) {
+      if (token !== sc.token) return;
+      sc.status = 'error';
+      sc.errorKind = 'install';
+      sc.error = errMessage(err) || 'Could not install the OpenSSH Client.';
+      addToast('error', 'Could not install the OpenSSH Client: ' + sc.error);
+    }
+    if (token === sc.token) {
+      sc.pending = false;
+      if (sc.status === 'ready') addToast('success', 'OpenSSH Client installed and ready.');
+      else if (sc.status === 'missing') addToast('info', (sc.info && sc.info.message) || SSH_CLIENT_NOT_FOUND_FALLBACK);
+      updateSshClientUI();
+    }
+  }
+
   function updateSshExtras(scope) {
     const el = document.getElementById(sshExtrasId(scope));
     if (el) el.innerHTML = sshExtrasHTML(scope);
     const btn = document.querySelector('button[data-action="ssh-test"][data-ssh-scope="' + scope + '"]');
-    if (btn) {
-      const st = sshScopeState(scope);
-      const testing = st.probe.status === 'testing';
-      btn.disabled = isBusy() || testing;
-      btn.innerHTML = (testing ? '<span class="spinner spinner-sm" aria-hidden="true"></span>' : icon('network', 15)) +
-        '<span>' + (testing ? 'Testing…' : 'Test connection') + '</span>';
-    }
+    syncSshTestButton(scope, btn);
   }
 
   function handleSshFieldInput(target) {
@@ -3788,6 +4276,7 @@
 
   async function sshTest(scope) {
     if (isBusy()) return;
+    if (!sshClientReady()) return;
     const st = sshScopeState(scope);
     if (st.probe.status === 'testing') return;
     const key = sshConfigKey(st);
@@ -4379,6 +4868,10 @@
         runUuuProbe();
         break;
 
+      case 'uuu-download':
+        downloadUuu();
+        break;
+
       case 'uuu-set-target':
         setUuuTarget(actionEl.dataset.uuuTarget);
         break;
@@ -4400,6 +4893,10 @@
         loadFastbootDevices();
         break;
 
+      case 'fastboot-zadig':
+        downloadZadig();
+        break;
+
       case 'fastboot-select-device':
         selectFastbootDevice(actionEl.dataset.deviceId);
         break;
@@ -4414,6 +4911,14 @@
 
       case 'ssh-test':
         sshTest(actionEl.dataset.sshScope);
+        break;
+
+      case 'ssh-client-install':
+        installSshClient();
+        break;
+
+      case 'ssh-client-check':
+        checkSshClient();
         break;
 
       case 'toggle-password':
@@ -4754,6 +5259,7 @@
     });
 
     refreshDisks();
+    checkSshClient();
   }
 
   init();

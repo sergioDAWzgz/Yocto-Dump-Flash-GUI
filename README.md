@@ -12,6 +12,18 @@ It supports four connection transports:
 | **Fastboot** | yes | no | Native USB fastboot protocol (`download` + `flash:<partition>`) |
 | **SSH** | yes | yes | Booted Linux board via the Windows OpenSSH client (`ssh.exe`) |
 
+## Dependencies (bundled / managed by the app)
+
+| Dependency | What the app does |
+|------------|-------------------|
+| **`uuu.exe`** (NXP mfgtools, BSD) | **Bundled in the installer** (`resources/uuu/uuu.exe`, release `uuu_1.5.243`, license in `resources/uuu/LICENSE.txt`) and auto-detected. If it is missing, the UUU panel has a **Download UUU** button that fetches the pinned official release into the app data folder and verifies its SHA-256. |
+| **Fastboot client** | Not needed: the fastboot protocol is implemented natively inside the app (`nusb`). |
+| **WinUSB driver (Fastboot)** | Windows requires a WinUSB driver bound to the fastboot USB interface. The Fastboot panel has a **Download & open Zadig** helper that fetches the pinned Zadig 2.9 release (SHA-256 verified) into the app data folder and opens it so you can install the WinUSB driver for the device; then press Refresh. Driver binding itself is a manual, user-confirmed step in Zadig. |
+| **OpenSSH Client (`ssh.exe`)** | Uses the Windows OpenSSH Client if present. When the SSH panel is opened and `ssh.exe` is missing, the app shows an **Install OpenSSH Client** button that runs `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0` (the standard Windows optional feature) and re-checks the client. |
+
+All downloads go through the Windows built-in `curl.exe` and are rejected if the
+SHA-256 does not match. The app never downloads or installs drivers silently.
+
 ## Features
 
 - **Raw disk transport** (UMS / SD reader):
@@ -34,9 +46,9 @@ It supports four connection transports:
     the target are locked and dismounted before writing.
 - **UUU transport** (flash only):
   - Wraps NXP's `uuu.exe` (`-v -b emmc_all|sd_all <bootloader> <image>`).
-  - Requires the `uuu.exe` from
-    [nxp-imx/mfgtools releases](https://github.com/nxp-imx/mfgtools/releases)
-    (auto-detected on `PATH`, next to the app, or select it in the UI), a
+  - Uses the bundled `uuu.exe` (auto-detected in installer resources, the app
+    data download folder, `PATH`, next to the app, or select it manually; a
+    missing `uuu.exe` can be downloaded with the **Download UUU** button), a
     bootloader file (`flash.bin` / `imx-boot`), and the `.wic` / `.wic.gz` image.
   - `uuu` cannot handle file paths containing spaces; the app rejects them with
     a clear message before launching.
@@ -55,12 +67,16 @@ It supports four connection transports:
   - Target can be a GPT partition name, MBR generic name (e.g. `mmcsd...`),
     U-Boot partition syntax (e.g. `0.1`) or `gpt`/`mbr` to write the partition
     table. `reboot` after flashing is optional.
-  - On Windows the fastboot interface needs a WinUSB driver (for example
-    Zadig). Put the board in fastboot from U-Boot with `fastboot usb 0`.
+  - On Windows the fastboot interface needs a WinUSB driver; use the built-in
+    **Download & open Zadig** helper to get and launch Zadig, install WinUSB for
+    the device, then Refresh. Put the board in fastboot from U-Boot with
+    `fastboot usb 0`.
   - Dumping is not supported: the fastboot protocol has no generic read-back
     command.
 - **SSH transport** (flash and dump):
-  - Uses the Windows OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`).
+  - Uses the Windows OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe` or
+    `PATH`). If it is missing the app offers to install the Windows optional
+    feature `OpenSSH.Client`.
   - Password authentication, including an empty password (as configured by
     default in the bring-up Yocto image), supplied through the app's own
     executable acting as `SSH_ASKPASS` helper. Passwords are never logged or
@@ -165,7 +181,11 @@ src-tauri/
   src/fastboot.rs           Fastboot transport: USB device discovery (nusb),
                             fastboot protocol, getvar/partitions, download+flash
   src/ssh.rs                SSH transport: OpenSSH wrapper, askpass helper env,
-                            remote probe, streamed flash/dump via dd
+                            remote probe, streamed flash/dump via dd, client
+                            detection/installation
+  src/deps.rs               Dependency management: bundled resource lookup,
+                            SHA-256-verified downloads via curl.exe, Zadig helper
+  resources/uuu/            Bundled uuu.exe (uuu_1.5.243) + NXP license
   tests/fixtures/           Real `.wic.bmap` used by unit tests
   build.rs                  Tauri build + requireAdministrator manifest (release)
 ```
@@ -177,12 +197,15 @@ src-tauri/
 - UUU and Fastboot cannot dump a board (protocols are flash-oriented).
 - Fastboot flashes a single partition target per operation; whole-image
   flashing with `wic` is done through UUU or the Raw disk transport.
-- UUU needs an external `uuu.exe` from NXP mfgtools and rejects paths with
-  spaces (an upstream uuu script-substitution limitation).
+- UUU rejects file paths with spaces (an upstream uuu script-substitution
+  limitation). `uuu.exe` is bundled, with on-demand SHA-256-verified download as
+  a fallback.
+- Fastboot on Windows still requires a WinUSB driver bound to the fastboot
+  interface; the app downloads and opens Zadig to help, but does not bind the
+  driver silently.
 - SSH assumes a POSIX shell on the target with `dd`, `uname`, `basename`,
   `/sys/class/block` and optionally `blockdev`; partition analysis assumes
   512-byte logical sectors. Host keys are not verified.
-- Fastboot on Windows requires a WinUSB driver bound to the fastboot interface.
 - Dumping does not generate a `.bmap` sidecar; flashing a dumped image without
   a bmap writes the full image sequentially.
 - For gzip images larger than 4 GiB *without* a `.bmap`, the uncompressed size

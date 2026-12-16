@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::deps;
 use crate::ops::{self, Progress};
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,7 +47,7 @@ pub struct UuuResult {
     pub warnings: Vec<String>,
 }
 
-const NOT_FOUND_MSG: &str = "NXP mfgtools uuu.exe was not found. Download it from github.com/nxp-imx/mfgtools/releases and select the executable.";
+const NOT_FOUND_MSG: &str = "NXP mfgtools uuu.exe was not found. Click 'Download UUU' to fetch it automatically or select the executable manually.";
 
 #[cfg(windows)]
 fn hide_console_window(cmd: &mut Command) {
@@ -63,6 +64,16 @@ pub fn detect_uuu() -> Option<String> {
         let p = p.trim();
         if !p.is_empty() && Path::new(p).is_file() {
             return Some(p.to_string());
+        }
+    }
+    // Bundled with the installer (resources/uuu/uuu.exe).
+    if let Some(bundled) = deps::bundled_uuu_path() {
+        return Some(bundled.to_string_lossy().into_owned());
+    }
+    // Downloaded on demand into the app data directory.
+    if let Ok(downloaded) = deps::downloaded_uuu_path() {
+        if downloaded.is_file() {
+            return Some(downloaded.to_string_lossy().into_owned());
         }
     }
     let names = if cfg!(windows) {
@@ -91,6 +102,19 @@ pub fn detect_uuu() -> Option<String> {
         }
     }
     None
+}
+
+/// Download (or reuse) the pinned validated `uuu.exe` into the app data folder.
+pub fn ensure_uuu_downloaded() -> Result<String, String> {
+    let dest = deps::downloaded_uuu_path()?;
+    let up_to_date = dest.is_file()
+        && deps::sha256_file(&dest)
+            .map(|h| h.eq_ignore_ascii_case(deps::UUU_EXE_SHA256))
+            .unwrap_or(false);
+    if !up_to_date {
+        deps::download_verified(deps::UUU_EXE_URL, &dest, deps::UUU_EXE_SHA256)?;
+    }
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 pub fn probe(executable_path: Option<String>) -> UuuProbe {
@@ -623,6 +647,28 @@ mod tests {
         };
         let err = flash(&req, &cancel, |_| {}).unwrap_err();
         assert!(err.contains("executable"));
+    }
+
+    #[test]
+    fn auto_detects_bundled_uuu() {
+        // The repository/installer ships resources/uuu/uuu.exe, so auto-detection
+        // must find and probe it without any configuration.
+        let p = probe(None);
+        assert!(p.found, "expected bundled uuu to be found: {}", p.message);
+        assert!(
+            p.path
+                .as_deref()
+                .map(|path| path.to_lowercase().contains("uuu"))
+                .unwrap_or(false),
+            "unexpected path: {:?}",
+            p.path
+        );
+        assert!(p
+            .version
+            .as_deref()
+            .unwrap_or("")
+            .to_lowercase()
+            .contains("uuu"));
     }
 
     /// Optional check against a real `uuu.exe`: probes the version and verifies

@@ -124,19 +124,149 @@ fn validate_connection(conn: &SshConnection) -> Result<(), String> {
     Ok(())
 }
 
-fn ssh_program() -> String {
+pub fn find_ssh_program() -> Option<String> {
     if let Ok(p) = std::env::var("YDF_SSH_BIN") {
-        if !p.trim().is_empty() {
-            return p;
+        let p = p.trim();
+        if !p.is_empty() && Path::new(p).is_file() {
+            return Some(p.to_string());
         }
     }
     if let Ok(root) = std::env::var("SystemRoot") {
         let candidate = PathBuf::from(root).join("System32").join("OpenSSH").join("ssh.exe");
         if candidate.is_file() {
-            return candidate.to_string_lossy().into_owned();
+            return Some(candidate.to_string_lossy().into_owned());
         }
     }
-    "ssh.exe".to_string()
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for name in ["ssh.exe", "ssh"] {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn ssh_program() -> String {
+    find_ssh_program().unwrap_or_else(|| "ssh.exe".to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshClientInfo {
+    pub found: bool,
+    pub path: Option<String>,
+    pub version: Option<String>,
+    pub message: String,
+}
+
+/// Detect the Windows OpenSSH client used by the SSH transport.
+pub fn check_client() -> SshClientInfo {
+    let Some(path) = find_ssh_program() else {
+        return SshClientInfo {
+            found: false,
+            path: None,
+            version: None,
+            message: "The Windows OpenSSH Client (ssh.exe) was not found. Install it from this app or from Settings > System > Optional features > OpenSSH Client.".into(),
+        };
+    };
+    let mut cmd = Command::new(&path);
+    cmd.arg("-V")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console_window(&mut cmd);
+    let version = cmd.output().ok().and_then(|out| {
+        let combined = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        combined
+            .lines()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty())
+            .map(|l| l.to_string())
+    });
+    SshClientInfo {
+        found: true,
+        path: Some(path),
+        version,
+        message: "Windows OpenSSH Client is available.".into(),
+    }
+}
+
+/// Install the Windows OpenSSH Client optional feature via PowerShell/DISM.
+pub fn install_client() -> Result<SshClientInfo, String> {
+    let before = check_client();
+    if before.found {
+        return Ok(before);
+    }
+    let powershell = std::env::var("SystemRoot")
+        .map(|r| {
+            PathBuf::from(r)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        })
+        .unwrap_or_else(|_| PathBuf::from("powershell.exe"));
+    let mut cmd = Command::new(&powershell);
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0 | Out-String",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    hide_console_window(&mut cmd);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed to start PowerShell to install OpenSSH Client: {e}"))?;
+
+    let after = check_client();
+    if after.found {
+        return Ok(after);
+    }
+
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let detail = combined
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .take(6)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let mut msg = format!(
+        "OpenSSH Client installation did not complete{}",
+        out.status
+            .code()
+            .map(|c| format!(" (exit code {c})"))
+            .unwrap_or_default()
+    );
+    if !detail.is_empty() {
+        msg.push_str(": ");
+        msg.push_str(&detail);
+    }
+    msg.push_str(". You can also install it from Settings > System > Optional features > OpenSSH Client.");
+    Err(msg)
 }
 
 fn ssh_args(conn: &SshConnection, remote_cmd: &str) -> Result<Vec<String>, String> {
@@ -709,6 +839,35 @@ mod tests {
             "unexpected error: {err}"
         );
         assert!(!err.contains("Bad configuration option"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn detects_system_openssh_client() {
+        if std::env::var_os("YDF_SSH_BIN").is_some() {
+            return;
+        }
+        let system_ssh = std::env::var("SystemRoot")
+            .map(|r| {
+                PathBuf::from(r)
+                    .join("System32")
+                    .join("OpenSSH")
+                    .join("ssh.exe")
+            })
+            .ok();
+        if let Some(path) = system_ssh {
+            if path.is_file() {
+                let info = check_client();
+                assert!(info.found);
+                assert!(info.path.is_some());
+                assert!(
+                    info.version
+                        .unwrap_or_default()
+                        .to_lowercase()
+                        .contains("openssh"),
+                    "unexpected ssh version"
+                );
+            }
+        }
     }
 
     /// End-to-end test of the SSH streaming pipeline using a fake `ssh`

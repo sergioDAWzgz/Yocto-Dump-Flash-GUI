@@ -1,4 +1,5 @@
 mod bmap;
+mod deps;
 mod disks;
 mod fastboot;
 mod image;
@@ -175,6 +176,18 @@ async fn probe_uuu(executable_path: Option<String>) -> Result<uuu::UuuProbe, Str
 }
 
 #[tauri::command]
+async fn download_uuu(app: AppHandle) -> Result<uuu::UuuProbe, String> {
+    let (busy, _cancel) = take_busy(&app)?;
+    let joined = tauri::async_runtime::spawn_blocking(|| {
+        let path = uuu::ensure_uuu_downloaded()?;
+        Ok(uuu::probe(Some(path)))
+    })
+    .await;
+    busy.store(false, Ordering::SeqCst);
+    joined.map_err(|e| format!("UUU download task failed: {e}"))?
+}
+
+#[tauri::command]
 async fn start_uuu(app: AppHandle, request: uuu::UuuRequest) -> Result<uuu::UuuResult, String> {
     let (busy, cancel) = take_busy(&app)?;
     let emit_handle = app.clone();
@@ -223,9 +236,33 @@ async fn start_fastboot_flash(
     joined.map_err(|e| format!("Fastboot task failed: {e}"))?
 }
 
+#[tauri::command]
+async fn download_zadig(app: AppHandle) -> Result<deps::ZadigResult, String> {
+    let (busy, _cancel) = take_busy(&app)?;
+    let joined =
+        tauri::async_runtime::spawn_blocking(deps::download_and_launch_zadig).await;
+    busy.store(false, Ordering::SeqCst);
+    joined.map_err(|e| format!("Zadig task failed: {e}"))?
+}
+
 // ---------------------------------------------------------------------------
 // SSH (booted Linux board)
 // ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn check_ssh_client() -> Result<ssh::SshClientInfo, String> {
+    tauri::async_runtime::spawn_blocking(ssh::check_client)
+        .await
+        .map_err(|e| format!("SSH client check failed: {e}"))
+}
+
+#[tauri::command]
+async fn install_ssh_client(app: AppHandle) -> Result<ssh::SshClientInfo, String> {
+    let (busy, _cancel) = take_busy(&app)?;
+    let joined = tauri::async_runtime::spawn_blocking(ssh::install_client).await;
+    busy.store(false, Ordering::SeqCst);
+    joined.map_err(|e| format!("OpenSSH installation task failed: {e}"))?
+}
 
 #[tauri::command]
 async fn ssh_probe(request: ssh::SshConnection) -> Result<ssh::SshProbeResult, String> {
@@ -274,6 +311,15 @@ async fn start_ssh_dump(
 pub fn run() {
     tauri::Builder::default()
         .manage(OpsState::default())
+        .setup(|app| {
+            if let Ok(dir) = app.path().resource_dir() {
+                deps::set_resource_dir(dir);
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                deps::set_app_data_dir(dir);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             list_disks,
             inspect_disk,
@@ -283,10 +329,14 @@ pub fn run() {
             pick_executable_file,
             pick_bootloader_file,
             probe_uuu,
+            download_uuu,
             start_uuu,
             list_fastboot_devices,
             probe_fastboot_device,
             start_fastboot_flash,
+            download_zadig,
+            check_ssh_client,
+            install_ssh_client,
             ssh_probe,
             start_ssh_flash,
             start_ssh_dump,
